@@ -17,7 +17,7 @@ const game = new Phaser.Game(config);
 
 let player;   // Our character
 let cursors;  // The arrow keys
-let pointer;  // A finger on the screen (or the mouse)
+let target = null; // Where the character is walking to after a tap (null = nowhere)
 const speed = 200; // How fast the character moves (pixels per second)
 
 // 3. create() runs once at the start. We set things up here.
@@ -50,8 +50,22 @@ function create() {
     cursors = this.input.keyboard.createCursorKeys();
   }
 
-  // Watch for fingers on the screen too.
-  pointer = this.input.activePointer;
+  // Touch controls: tap the screen (or click) and the character walks there.
+  // Holding and dragging your finger works too - the character follows it.
+  this.input.on('pointerdown', function (p) {
+    setTarget(p);
+  });
+  this.input.on('pointermove', function (p) {
+    if (p.isDown) setTarget(p);
+  });
+}
+
+// Remember where the finger touched, but keep it inside the area the character can reach.
+function setTarget(p) {
+  target = {
+    x: Phaser.Math.Clamp(p.worldX, 17, 783),
+    y: Phaser.Math.Clamp(p.worldY, 34, 568)
+  };
 }
 
 // 4. update() runs about 60 times every second. We move the character here.
@@ -60,18 +74,25 @@ function update(time, delta) {
   const step = speed * (delta / 1000);
 
   if (cursors) {
+    const usingKeys = cursors.left.isDown || cursors.right.isDown || cursors.up.isDown || cursors.down.isDown;
+    if (usingKeys) target = null; // Arrow keys cancel any tap destination
+
     if (cursors.left.isDown)  player.x -= step;
     if (cursors.right.isDown) player.x += step;
     if (cursors.up.isDown)    player.y -= step;
     if (cursors.down.isDown)  player.y += step;
   }
 
-  // Touch controls: while a finger is held on the screen, walk toward it.
-  if (pointer && pointer.isDown) {
-    const dx = pointer.worldX - player.x;
-    const dy = pointer.worldY - player.y;
+  // Walk toward the spot that was tapped, and stop when we get there.
+  if (target) {
+    const dx = target.x - player.x;
+    const dy = target.y - player.y;
     const distance = Math.sqrt(dx * dx + dy * dy);
-    if (distance > step) {
+    if (distance <= step) {
+      player.x = target.x;
+      player.y = target.y;
+      target = null;
+    } else {
       player.x += (dx / distance) * step;
       player.y += (dy / distance) * step;
     }
