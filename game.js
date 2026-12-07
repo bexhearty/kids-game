@@ -18,6 +18,7 @@ const config = {
 const speed = 200;     // How fast the characters move (pixels per second)
 const turboSpeed = 2;  // Hold your Shift key to go this many times faster
 const maxPlayers = 4;  // How many people can play at once
+const jetSpeed = 2;    // An F-16 jet flies this many times faster than walking
 
 // Every new player gets a different shirt color, so you can tell who is who.
 // Player 1 is blue, player 2 is red, player 3 is green, player 4 is orange.
@@ -28,6 +29,7 @@ let scene;              // The game scene, so we can add new players later
 let arrowKeys;          // Player 1's keys: the arrow keys
 let wasdKeys;           // Player 2's keys: W A S D
 let shiftHeld = { ShiftLeft: false, ShiftRight: false }; // Which Shift keys are held down
+let jetKeys = {};       // The keys that turn players into a jet: Enter for player 1, E for player 2
 
 // 2. create() runs once at the start. We set things up here.
 function create() {
@@ -41,6 +43,7 @@ function create() {
   if (this.input.keyboard) {
     arrowKeys = this.input.keyboard.createCursorKeys();
     wasdKeys = this.input.keyboard.addKeys('W,A,S,D');
+    jetKeys = this.input.keyboard.addKeys('ENTER,E');
   }
   players[0].keys = arrowKeys;
   players[0].turboKey = 'ShiftRight'; // Player 1 uses the right Shift key (next to the arrows)
@@ -61,6 +64,18 @@ function create() {
     const who = pickPlayerForFinger(finger);
     if (!who) return; // Already 4 players, all busy
     who.fingerId = finger.id;
+
+    // Double-tap right on your character to turn into a jet (or back into a person).
+    const onCharacter = Phaser.Math.Distance.Between(finger.worldX, finger.worldY, who.character.x, who.character.y) < 45;
+    const now = Date.now();
+    if (onCharacter && now - who.lastTapTime < 350) {
+      transform(who);
+      who.lastTapTime = 0;
+      who.target = null;
+      return;
+    }
+    who.lastTapTime = onCharacter ? now : 0;
+
     setTarget(who, finger);
   });
   this.input.on('pointermove', function (finger) {
@@ -95,12 +110,24 @@ function addPlayer(x, y) {
 
   // A "container" groups all the shapes together, so they move as one character.
   // Shapes listed later are drawn on top of earlier ones.
-  const character = s.add.container(clampX(x), clampY(y), [
+  const person = s.add.container(0, 0, [
     legLeft, legRight, armLeft, armRight, body, head, eyeLeft, eyeRight, mouth
   ]);
 
+  // The F-16 jet, made of shapes too. It points to the right, and we turn it to face where it's flying.
+  const jet = buildJet(shirt);
+  jet.group.setVisible(false); // Start as a person, not a jet
+
+  // The character holds both the person and the jet. Only one is shown at a time.
+  const character = s.add.container(clampX(x), clampY(y), [person, jet.group]);
+
   const newPlayer = {
     character: character,
+    person: person,
+    jet: jet.group,
+    flame: jet.flame,
+    isJet: false,    // true when they've turned into an F-16
+    lastTapTime: 0,  // When they last tapped on themselves (to spot a double-tap)
     legs: { left: legLeft, right: legRight },
     arms: { left: armLeft, right: armRight },
     walkTime: 0,     // How long they've been walking (used to time the steps)
@@ -111,6 +138,48 @@ function addPlayer(x, y) {
   };
   players.push(newPlayer);
   return newPlayer;
+}
+
+// Build an F-16 fighter jet out of shapes, pointing to the right.
+// The stripe on the tail is the player's color, so you still know who is who.
+function buildJet(playerColor) {
+  const s = scene;
+  const grey = 0xa7b0b8;      // Main body color
+  const darkGrey = 0x7d868f;  // Wings and edges
+
+  // Triangles are made of 3 corner points: (x1, y1, x2, y2, x3, y3).
+  // setOrigin(0, 0) means those points are measured from the jet's center.
+  const flame     = s.add.triangle(0, 0, -36, -5, -36, 5, -52, 0, 0xff8800).setOrigin(0, 0); // engine fire
+  const wingTop   = s.add.triangle(0, 0, 8, -4, -14, -4, -14, -26, darkGrey).setOrigin(0, 0);  // top wing
+  const wingBot   = s.add.triangle(0, 0, 8, 4, -14, 4, -14, 26, darkGrey).setOrigin(0, 0);     // bottom wing
+  const tailTop   = s.add.triangle(0, 0, -24, -3, -34, -3, -34, -14, darkGrey).setOrigin(0, 0); // tail wing
+  const tailBot   = s.add.triangle(0, 0, -24, 3, -34, 3, -34, 14, darkGrey).setOrigin(0, 0);    // tail wing
+  const body      = s.add.rectangle(-4, 0, 60, 10, grey);                                       // long body
+  const nose      = s.add.triangle(0, 0, 26, -5, 26, 5, 40, 0, grey).setOrigin(0, 0);           // pointy nose
+  const engine    = s.add.rectangle(-35, 0, 4, 8, 0x555555);                                    // engine nozzle
+  const fin       = s.add.rectangle(-28, 0, 12, 3, playerColor);                                // tail fin in your color
+  const cockpit   = s.add.ellipse(14, 0, 14, 6, 0x66ccff);                                      // bubble canopy
+
+  const group = s.add.container(0, 0, [
+    flame, wingTop, wingBot, tailTop, tailBot, body, nose, engine, fin, cockpit
+  ]);
+  return { group: group, flame: flame };
+}
+
+// Turn a player into an F-16 jet, or back into a person.
+function transform(pl) {
+  pl.isJet = !pl.isJet;
+  pl.person.setVisible(!pl.isJet);
+  pl.jet.setVisible(pl.isJet);
+
+  // Make sure they still fit on the screen in their new shape.
+  pl.character.x = clampX(pl.character.x, pl);
+  pl.character.y = clampY(pl.character.y, pl);
+  if (pl.target) pl.target = { x: clampX(pl.target.x, pl), y: clampY(pl.target.y, pl) };
+
+  // A little "pop!" so you can see the change happen.
+  pl.character.setScale(1.4);
+  scene.tweens.add({ targets: pl.character, scale: 1, duration: 200 });
 }
 
 // When a finger touches the screen, decide which character it controls.
@@ -136,13 +205,20 @@ function pickPlayerForFinger(finger) {
 
 // Remember where the finger touched, but keep it inside the area a character can reach.
 function setTarget(pl, finger) {
-  pl.target = { x: clampX(finger.worldX), y: clampY(finger.worldY) };
+  pl.target = { x: clampX(finger.worldX, pl), y: clampY(finger.worldY, pl) };
 }
 
 // Keep a character inside the screen.
 // The person reaches about 17 pixels left/right, 34 up, and 32 down from their center.
-function clampX(x) { return Phaser.Math.Clamp(x, 17, 783); }
-function clampY(y) { return Phaser.Math.Clamp(y, 34, 568); }
+// The jet can point any way, and reaches about 40 pixels from its center (nose to flame).
+function clampX(x, pl) {
+  if (pl && pl.isJet) return Phaser.Math.Clamp(x, 40, 760);
+  return Phaser.Math.Clamp(x, 17, 783);
+}
+function clampY(y, pl) {
+  if (pl && pl.isJet) return Phaser.Math.Clamp(y, 40, 560);
+  return Phaser.Math.Clamp(y, 34, 568);
+}
 
 // Is any of these keys being pressed?
 function anyKeyDown(up, down, left, right) {
@@ -159,6 +235,17 @@ function update(time, delta) {
       p2.keys = wasdKeys;
       p2.turboKey = 'ShiftLeft'; // Player 2 uses the left Shift key (next to W A S D)
     }
+  }
+
+  // Press Enter (player 1) or E (player 2) to turn into a jet, or back into a person.
+  // JustDown means "was just pressed", so holding the key down only changes you once.
+  if (jetKeys.ENTER && Phaser.Input.Keyboard.JustDown(jetKeys.ENTER)) {
+    const p1 = players.find(function (pl) { return pl.keys === arrowKeys; });
+    if (p1) transform(p1);
+  }
+  if (jetKeys.E && Phaser.Input.Keyboard.JustDown(jetKeys.E)) {
+    const p2 = players.find(function (pl) { return pl.keys === wasdKeys; });
+    if (p2) transform(p2);
   }
 
   players.forEach(function (pl) {
@@ -178,7 +265,8 @@ function movePlayer(pl, delta) {
   const turbo = turboOn ? turboSpeed : 1;
 
   // delta = milliseconds since the last frame, so movement is smooth on any computer.
-  const step = speed * turbo * (delta / 1000);
+  const fly = pl.isJet ? jetSpeed : 1; // Jets are faster!
+  const step = speed * turbo * fly * (delta / 1000);
 
   // Remember where we started this frame, so we can tell if the character moved.
   const startX = c.x;
@@ -215,11 +303,27 @@ function movePlayer(pl, delta) {
     }
   }
 
-  c.x = clampX(c.x);
-  c.y = clampY(c.y);
+  c.x = clampX(c.x, pl);
+  c.y = clampY(c.y, pl);
+
+  const moved = c.x !== startX || c.y !== startY;
+
+  // If they're a jet, point it the way it's flying, and show the engine fire.
+  if (pl.isJet) {
+    if (moved) {
+      // Math.atan2 works out the angle from how far we moved left/right and up/down.
+      const wantAngle = Math.atan2(c.y - startY, c.x - startX);
+      // Turn smoothly toward that angle instead of snapping (0.2 = how quickly it turns).
+      pl.jet.rotation = Phaser.Math.Angle.RotateTo(pl.jet.rotation, wantAngle, 0.2);
+      pl.flame.setVisible(true);
+      pl.flame.scaleX = 0.8 + Math.random() * 0.4; // Flicker!
+    } else {
+      pl.flame.setVisible(false); // Engine off when standing still
+    }
+    return; // Jets don't have legs to swing
+  }
 
   // 4. Make the legs move!
-  const moved = c.x !== startX || c.y !== startY;
   if (moved) {
     // Swing back and forth like a pendulum. Math.sin goes smoothly from -1 to 1 and back.
     pl.walkTime += delta * turbo; // In turbo, the legs swing faster too
