@@ -18,7 +18,13 @@ const config = {
 const speed = 200;     // How fast the characters move (pixels per second)
 const turboSpeed = 2;  // Hold your Shift key to go this many times faster
 const maxPlayers = 4;  // How many people can play at once
-const jetSpeed = 2;    // An F-16 jet flies this many times faster than walking
+
+// How the F-16 flies. Like a real jet, it can never stop - it always flies forward.
+const jetCruise = 350;      // Normal flying speed (pixels per second)
+const jetMinSpeed = 220;    // Slowest it can fly (any slower and a real jet would fall!)
+const jetMaxSpeed = 500;    // Fastest it can fly with the throttle all the way up
+const afterburner = 1.5;    // Shift = afterburner: this many times faster
+const jetTurnRate = 2.6;    // How fast it can turn (radians per second - about 150 degrees)
 
 // Every new player gets a different shirt color, so you can tell who is who.
 // Player 1 is blue, player 2 is red, player 3 is green, player 4 is orange.
@@ -66,15 +72,19 @@ function create() {
     who.fingerId = finger.id;
 
     // Double-tap right on your character to turn into a jet (or back into a person).
-    const onCharacter = Phaser.Math.Distance.Between(finger.worldX, finger.worldY, who.character.x, who.character.y) < 45;
+    // (We check the second tap is near the first one, because a flying jet won't stay still!)
+    const onCharacter = Phaser.Math.Distance.Between(finger.worldX, finger.worldY, who.character.x, who.character.y) < (who.isJet ? 55 : 45);
+    const nearLastTap = Phaser.Math.Distance.Between(finger.worldX, finger.worldY, who.lastTapX, who.lastTapY) < 60;
     const now = Date.now();
-    if (onCharacter && now - who.lastTapTime < 350) {
+    if (nearLastTap && now - who.lastTapTime < 350) {
       transform(who);
       who.lastTapTime = 0;
       who.target = null;
       return;
     }
     who.lastTapTime = onCharacter ? now : 0;
+    who.lastTapX = finger.worldX;
+    who.lastTapY = finger.worldY;
 
     setTarget(who, finger);
   });
@@ -129,6 +139,12 @@ function addPlayer(x, y) {
     shadow: jet.shadow,
     isJet: false,    // true when they've turned into an F-16
     lastTapTime: 0,  // When they last tapped on themselves (to spot a double-tap)
+    lastTapX: 0, lastTapY: 0, // Where that tap was
+    plane: jet.plane,
+    jetSpeedNow: jetCruise, // How fast the jet is flying right now
+    throttle: jetCruise,    // How fast the pilot wants to fly
+    bank: 0,                // How much the jet is tilting into a turn (-1 to 1)
+    targetTime: 0,          // How long the jet has been chasing a tapped spot
     legs: { left: legLeft, right: legRight },
     arms: { left: armLeft, right: armRight },
     walkTime: 0,     // How long they've been walking (used to time the steps)
@@ -271,7 +287,7 @@ function buildJet(playerColor) {
   const plane = s.add.image(0, 0, key).setScale(1 / jetDetail);
 
   const group = s.add.container(0, 0, [shadow, flame, plane]);
-  return { group: group, flame: flame, shadow: shadow };
+  return { group: group, flame: flame, shadow: shadow, plane: plane };
 }
 
 // Turn a player into an F-16 jet, or back into a person.
@@ -285,7 +301,12 @@ function transform(pl) {
   pl.character.y = clampY(pl.character.y, pl);
   if (pl.target) pl.target = { x: clampX(pl.target.x, pl), y: clampY(pl.target.y, pl) };
 
-  if (pl.isJet) pl.flame.setVisible(false); // Engine starts off until you fly
+  if (pl.isJet) {
+    // Take off at normal speed, pointing the way the jet last pointed.
+    pl.throttle = pl.jetSpeedNow = jetCruise;
+    pl.bank = 0;
+    pl.targetTime = 0;
+  }
 
   // A little "pop!" so you can see the change happen.
   pl.character.setScale(1.4);
@@ -374,9 +395,14 @@ function movePlayer(pl, delta) {
   if (pl.turboKey && !someoneElseHasKeys) turboOn = shiftHeld.ShiftLeft || shiftHeld.ShiftRight;
   const turbo = turboOn ? turboSpeed : 1;
 
+  // Jets fly in a different way - see flyJet() below.
+  if (pl.isJet) {
+    flyJet(pl, delta, turboOn);
+    return;
+  }
+
   // delta = milliseconds since the last frame, so movement is smooth on any computer.
-  const fly = pl.isJet ? jetSpeed : 1; // Jets are faster!
-  const step = speed * turbo * fly * (delta / 1000);
+  const step = speed * turbo * (delta / 1000);
 
   // Remember where we started this frame, so we can tell if the character moved.
   const startX = c.x;
@@ -418,28 +444,6 @@ function movePlayer(pl, delta) {
 
   const moved = c.x !== startX || c.y !== startY;
 
-  // If they're a jet, point it the way it's flying, and show the engine fire.
-  if (pl.isJet) {
-    if (moved) {
-      // Math.atan2 works out the angle from how far we moved left/right and up/down.
-      const wantAngle = Math.atan2(c.y - startY, c.x - startX);
-      // Turn smoothly toward that angle instead of snapping (0.2 = how quickly it turns).
-      pl.jet.rotation = Phaser.Math.Angle.RotateTo(pl.jet.rotation, wantAngle, 0.2);
-      pl.flame.setVisible(true);
-      pl.flame.scaleX = 0.75 + Math.random() * 0.5;  // Flicker!
-      pl.flame.scaleY = 0.9 + Math.random() * 0.2;
-    } else {
-      pl.flame.setVisible(false); // Engine off when standing still
-    }
-
-    // Keep the shadow down and to the right on the screen, whichever way the jet is pointing.
-    // (The shadow is inside the turning jet, so we turn its position backwards to cancel that out.)
-    const r = -pl.jet.rotation;
-    pl.shadow.x = 10 * Math.cos(r) - 14 * Math.sin(r);
-    pl.shadow.y = 10 * Math.sin(r) + 14 * Math.cos(r);
-    return; // Jets don't have legs to swing
-  }
-
   // 4. Make the legs move!
   if (moved) {
     // Swing back and forth like a pendulum. Math.sin goes smoothly from -1 to 1 and back.
@@ -455,6 +459,89 @@ function movePlayer(pl, delta) {
     pl.legs.left.rotation = pl.legs.right.rotation = 0;
     pl.arms.left.rotation = pl.arms.right.rotation = 0;
   }
+}
+
+// Fly the F-16 like a real jet: always moving forward, turning in smooth curves.
+function flyJet(pl, delta, afterburnerOn) {
+  const c = pl.character;
+  const seconds = delta / 1000;
+  let turn = 0; // -1 = turn left as hard as you can, 0 = straight, 1 = turn right as hard as you can
+
+  // Keyboard: left/right to turn, up/down to speed up or slow down.
+  if (pl.keys) {
+    let up, down, left, right;
+    if (pl.keys === wasdKeys) {
+      up = pl.keys.W; down = pl.keys.S; left = pl.keys.A; right = pl.keys.D;
+    } else {
+      up = pl.keys.up; down = pl.keys.down; left = pl.keys.left; right = pl.keys.right;
+    }
+    if (anyKeyDown(up, down, left, right)) pl.target = null; // Keys cancel any tap destination
+    if (left.isDown)  turn -= 1;
+    if (right.isDown) turn += 1;
+    if (up.isDown)    pl.throttle += 300 * seconds;
+    if (down.isDown)  pl.throttle -= 300 * seconds;
+    pl.throttle = Phaser.Math.Clamp(pl.throttle, jetMinSpeed, jetMaxSpeed);
+  }
+
+  // Touch: turn toward the spot you tapped (or your finger, if you're holding it down).
+  if (pl.target) {
+    const dx = pl.target.x - c.x;
+    const dy = pl.target.y - c.y;
+    const wantAngle = Math.atan2(dy, dx);
+    // How far we need to turn: Angle.Wrap keeps it between -180 and 180 degrees.
+    const turnNeeded = Phaser.Math.Angle.Wrap(wantAngle - pl.jet.rotation);
+    turn = Phaser.Math.Clamp(turnNeeded * 2, -1, 1);
+
+    if (pl.fingerId === null) {
+      // After a tap: we're done when we fly over the spot.
+      // (If it's too close to turn to, give up after 3 seconds, like a real pilot would.)
+      pl.targetTime += delta;
+      if (Math.sqrt(dx * dx + dy * dy) < 30 || pl.targetTime > 3000) pl.target = null;
+    } else {
+      pl.targetTime = 0; // Holding a finger down: keep circling around it
+    }
+  } else {
+    pl.targetTime = 0;
+  }
+
+  // Don't fly off the screen! If the jet is about to leave, the pilot turns back toward the middle.
+  const lookAhead = 90;
+  const aheadX = c.x + Math.cos(pl.jet.rotation) * lookAhead;
+  const aheadY = c.y + Math.sin(pl.jet.rotation) * lookAhead;
+  if (aheadX < 50 || aheadX > 750 || aheadY < 50 || aheadY > 550) {
+    const toMiddle = Phaser.Math.Angle.Wrap(Math.atan2(300 - c.y, 400 - c.x) - pl.jet.rotation);
+    turn = toMiddle > 0 ? 1 : -1;
+  }
+
+  // Turn the jet. It can only turn so fast, so it flies in curves.
+  pl.jet.rotation = Phaser.Math.Angle.Wrap(pl.jet.rotation + turn * jetTurnRate * seconds);
+
+  // Speed up or slow down smoothly (jets can't change speed instantly either).
+  const wantSpeed = pl.throttle * (afterburnerOn ? afterburner : 1);
+  pl.jetSpeedNow += (wantSpeed - pl.jetSpeedNow) * Math.min(1, 2 * seconds);
+
+  // Fly forward, in the direction the nose is pointing.
+  c.x += Math.cos(pl.jet.rotation) * pl.jetSpeedNow * seconds;
+  c.y += Math.sin(pl.jet.rotation) * pl.jetSpeedNow * seconds;
+  c.x = clampX(c.x, pl);
+  c.y = clampY(c.y, pl);
+
+  // Bank (tilt) into turns. From above, a tilted jet's wings look shorter.
+  pl.bank += (turn - pl.bank) * Math.min(1, 5 * seconds);
+  const squash = 1 - 0.3 * Math.abs(pl.bank);
+  pl.plane.scaleY = squash / jetDetail;
+  pl.shadow.scaleY = squash * 0.9 / jetDetail;
+
+  // The engine fire: longer when flying faster, and it flickers.
+  pl.flame.setVisible(true);
+  pl.flame.scaleX = (pl.jetSpeedNow / jetCruise) * (0.75 + Math.random() * 0.4);
+  pl.flame.scaleY = 0.9 + Math.random() * 0.2;
+
+  // Keep the shadow down and to the right on the screen, whichever way the jet is pointing.
+  // (The shadow is inside the turning jet, so we turn its position backwards to cancel that out.)
+  const r = -pl.jet.rotation;
+  pl.shadow.x = 10 * Math.cos(r) - 14 * Math.sin(r);
+  pl.shadow.y = 10 * Math.sin(r) + 14 * Math.cos(r);
 }
 
 // 5. Start the game! (This goes last, so everything above is ready first.)
