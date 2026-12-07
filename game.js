@@ -22,6 +22,8 @@ let arms = {};      // The character's arms, so we can swing them too
 let walkTime = 0;   // How long the character has been walking (used to time the steps)
 let target = null; // Where the character is walking to after a tap (null = nowhere)
 const speed = 200; // How fast the character moves (pixels per second)
+const turboSpeed = 2; // Hold Shift to go this many times faster
+let shiftKey;         // The Shift key, for turbo
 
 // 3. create() runs once at the start. We set things up here.
 function create() {
@@ -54,6 +56,7 @@ function create() {
   // (Some tablets have no keyboard, so we check first.)
   if (this.input.keyboard) {
     cursors = this.input.keyboard.createCursorKeys();
+    shiftKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT); // Turbo button!
   }
 
   // Touch controls: tap the screen (or click) and the character walks there.
@@ -77,7 +80,9 @@ function setTarget(p) {
 // 4. update() runs about 60 times every second. We move the character here.
 function update(time, delta) {
   // delta = milliseconds since the last frame, so movement is smooth on any computer.
-  const step = speed * (delta / 1000);
+  // Turbo: holding Shift makes the character go faster.
+  const turbo = shiftKey && shiftKey.isDown ? turboSpeed : 1;
+  const step = speed * turbo * (delta / 1000);
 
   // Remember where we started this frame, so we can tell if the character moved.
   const startX = player.x;
@@ -117,7 +122,7 @@ function update(time, delta) {
   const moved = player.x !== startX || player.y !== startY;
   if (moved) {
     // Swing back and forth like a pendulum. Math.sin goes smoothly from -1 to 1 and back.
-    walkTime += delta;
+    walkTime += delta * turbo; // In turbo, the legs swing faster too
     const swing = Math.sin(walkTime / 80) * 0.5; // 0.5 = how far they swing (in radians)
     legs.left.rotation  =  swing;
     legs.right.rotation = -swing;  // The other leg goes the opposite way
