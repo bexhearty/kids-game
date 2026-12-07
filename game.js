@@ -483,6 +483,7 @@ function pressAction() {
     person.group.visible = false;
     jet.view = 'cockpit';
     showMessage('You are the pilot! ✈️', 2);
+    sfx.clunk();
   } else if (actionReady === 'out') {
     // Climb out on the left side of the jet
     const side = new THREE.Vector3(-5, 0, 0).applyQuaternion(jetParts.group.quaternion);
@@ -492,12 +493,13 @@ function pressAction() {
     me.vy = 0;
     person.group.visible = true;
     mode = 'walk';
+    sfx.clunk();
   }
   actionReady = null;
 }
 
 function jump() {
-  if (mode === 'walk' && me.onFloor) { me.vy = 6; me.onFloor = false; }
+  if (mode === 'walk' && me.onFloor) { me.vy = 6; me.onFloor = false; sfx.jump(); }
 }
 
 function toggleView() {
@@ -541,8 +543,10 @@ function updateWalking(dt) {
 
   // Swing the legs and arms while walking
   if (Math.abs(speed) > 0.1 && me.onFloor) {
+    const before = Math.sin(me.walkTime);
     me.walkTime += dt * Math.abs(speed) * 1.6;
     const swing = Math.sin(me.walkTime) * 0.6;
+    if ((before < 0) !== (swing < 0)) sfx.step(running); // A foot touches the ground: step sound!
     person.legL.rotation.x = swing;  person.legR.rotation.x = -swing;
     person.armL.rotation.x = -swing; person.armR.rotation.x = swing;
   } else {
@@ -680,6 +684,7 @@ function updateFlying(dt) {
       jet.speed *= Math.cos(pitchUp);
       p.y = floor + jetGearHeight;
       showMessage('Nice landing! 🛬', 2.5);
+      sfx.land();
     }
   }
 
@@ -721,6 +726,7 @@ const boom = [];
 
 function crash(text, splash) {
   mode = 'crashed';
+  sfx.crash(splash);
   crashTime = 2.5;
   showMessage(text, 2.5);
   const p = jetParts.group.position.clone();
@@ -765,6 +771,149 @@ function updateCrash(dt) {
     mode = 'fly';
     jet.view = 'cockpit';
     showMessage('Try again! ✈️', 1.5);
+  }
+}
+
+// ===================================================================================
+// 9b. SOUND! All the sounds are made by the computer from scratch (no sound files needed)
+// ===================================================================================
+// Browsers only allow sound after you touch the screen or press a key, so we start it then.
+const volumeLevels = [1, 0.5, 0.2, 0];          // Loud, medium, quiet, off
+const volumeIcons = ['🔊', '🔉', '🔈', '🔇'];
+let volumeIndex = 0;
+try { const saved = localStorage.getItem('jetIslandVolume'); if (saved !== null) volumeIndex = Number(saved) % volumeLevels.length; } catch (e) {}
+const volBtn = document.getElementById('vol');
+volBtn.textContent = volumeIcons[volumeIndex];
+
+let audio = null;   // The "sound engine" - made the first time you touch the screen
+const snd = {};     // All the sounds that play all the time (engine, wind...)
+
+function startAudio() {
+  if (audio) { if (audio.state === 'suspended') audio.resume(); return; }
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return; // This browser can't make sounds
+  audio = new AudioCtx();
+
+  // The main volume knob - every sound goes through this
+  snd.master = audio.createGain();
+  snd.master.gain.value = volumeLevels[volumeIndex];
+  snd.master.connect(audio.destination);
+
+  // "Noise" is a hissing sound (like a TV with no channel). Filtering it makes roars, wind and booms.
+  snd.noise = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
+  const data = snd.noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+  // A sound that keeps playing: a source -> a filter -> a volume control -> the main volume
+  function loop(source, filterType, freq) {
+    const filter = audio.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.value = freq;
+    const gain = audio.createGain();
+    gain.gain.value = 0;
+    source.connect(filter); filter.connect(gain); gain.connect(snd.master);
+    source.start();
+    return { source: source, filter: filter, gain: gain };
+  }
+  function noiseSource() { const n = audio.createBufferSource(); n.buffer = snd.noise; n.loop = true; return n; }
+  function tone(type, freq) { const o = audio.createOscillator(); o.type = type; o.frequency.value = freq; return o; }
+
+  snd.roar = loop(noiseSource(), 'lowpass', 400);     // The jet engine's roar
+  snd.rumble = loop(tone('sawtooth', 70), 'lowpass', 300); // Deep engine rumble
+  snd.whine = loop(tone('sine', 2000), 'lowpass', 8000);  // The high "turbine" whine
+  snd.burner = loop(noiseSource(), 'lowpass', 160);   // Afterburner thunder
+  snd.wind = loop(noiseSource(), 'bandpass', 600);    // Wind
+  snd.wind.filter.Q.value = 0.6;
+}
+['pointerup', 'touchend', 'click', 'keydown'].forEach(function (ev) { window.addEventListener(ev, startAudio); });
+
+// The volume button: each tap goes loud -> medium -> quiet -> off -> loud...
+volBtn.addEventListener('pointerdown', function (e) {
+  e.preventDefault();
+  volumeIndex = (volumeIndex + 1) % volumeLevels.length;
+  volBtn.textContent = volumeIcons[volumeIndex];
+  if (audio) snd.master.gain.setTargetAtTime(volumeLevels[volumeIndex], audio.currentTime, 0.05);
+  try { localStorage.setItem('jetIslandVolume', String(volumeIndex)); } catch (err) {}
+});
+
+// Smoothly change a sound setting (so it doesn't click)
+function slide(param, value) { param.setTargetAtTime(value, audio.currentTime, 0.12); }
+
+// A short sound that plays once: noise or a tone, with a filter, fading away.
+function blip(opts) {
+  if (!audio || volumeLevels[volumeIndex] === 0) return;
+  const t = audio.currentTime;
+  let src;
+  if (opts.tone) {
+    src = audio.createOscillator();
+    src.type = opts.tone;
+    src.frequency.setValueAtTime(opts.from, t);
+    src.frequency.exponentialRampToValueAtTime(opts.to || opts.from, t + opts.time);
+  } else {
+    src = audio.createBufferSource();
+    src.buffer = snd.noise;
+  }
+  const filter = audio.createBiquadFilter();
+  filter.type = opts.filter || 'lowpass';
+  filter.frequency.value = opts.freq || 2000;
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(opts.volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + opts.time);
+  src.connect(filter); filter.connect(gain); gain.connect(snd.master);
+  src.start(t, opts.tone ? undefined : Math.random());
+  src.stop(t + opts.time + 0.05);
+}
+
+const sfx = {
+  step: function (running) { blip({ freq: running ? 700 : 500, volume: running ? 0.35 : 0.25, time: 0.08 }); },
+  jump: function () { blip({ tone: 'sine', from: 260, to: 620, volume: 0.25, time: 0.25 }); },
+  clunk: function () { blip({ freq: 300, volume: 0.6, time: 0.15 }); blip({ tone: 'square', from: 120, to: 80, volume: 0.12, time: 0.1 }); },
+  land: function () { blip({ filter: 'bandpass', freq: 1800, volume: 0.5, time: 0.25 }); blip({ freq: 200, volume: 0.6, time: 0.3 }); },
+  beep: function () { blip({ tone: 'square', from: 950, volume: 0.08, time: 0.15 }); },
+  crash: function (splash) {
+    if (splash) {
+      blip({ filter: 'highpass', freq: 700, volume: 0.9, time: 1.6 });
+      blip({ freq: 400, volume: 0.8, time: 1.0 });
+    } else {
+      blip({ freq: 500, volume: 1.0, time: 2.2 });                       // The big BOOM
+      blip({ tone: 'sine', from: 90, to: 30, volume: 0.9, time: 1.2 });  // Deep thump
+      blip({ filter: 'highpass', freq: 2000, volume: 0.3, time: 0.4 });  // Crackle
+    }
+  }
+};
+
+// Every frame: make the engine and wind match what's happening.
+let beepTimer = 0;
+function updateSound(dt) {
+  if (!audio) return;
+  if (mode === 'fly') {
+    const t = jet.throttle, fast = Math.min(1, jet.speed / 300);
+    const inside = jet.view === 'cockpit' ? 0.6 : 1;  // Sounds a bit muffled inside the cockpit
+    slide(snd.roar.gain.gain, 0.22 + 0.4 * t);
+    slide(snd.roar.filter.frequency, (250 + 1500 * t) * inside);
+    slide(snd.rumble.gain.gain, 0.10 + 0.10 * t);
+    slide(snd.rumble.source.frequency, 55 + 70 * t);
+    slide(snd.whine.gain.gain, 0.012 + 0.02 * t);
+    slide(snd.whine.source.frequency, 1700 + 2000 * t);
+    slide(snd.burner.gain.gain, burnerOn() ? 0.7 : 0);
+    slide(snd.wind.gain.gain, 0.4 * fast * inside);
+    slide(snd.wind.filter.frequency, 500 + 1500 * fast);
+
+    // Warning beeps when stalling or about to hit the ground
+    const g = jetParts.group.position;
+    const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(jetParts.group.quaternion);
+    const aboveGround = g.y - jetGearHeight - Math.max(0, groundHeight(g.x, g.z));
+    const danger = !jet.onGround && (jet.speed < stallSpeed || (aboveGround < 150 && nose.y * jet.speed < -15));
+    beepTimer -= dt;
+    if (danger && beepTimer <= 0) { sfx.beep(); beepTimer = 0.6; }
+  } else {
+    // Walking (or crashed): engine off, just a gentle breeze
+    slide(snd.roar.gain.gain, 0);
+    slide(snd.rumble.gain.gain, 0);
+    slide(snd.whine.gain.gain, 0);
+    slide(snd.burner.gain.gain, 0);
+    slide(snd.wind.gain.gain, mode === 'walk' ? 0.04 : 0);
+    slide(snd.wind.filter.frequency, 400);
   }
 }
 
@@ -891,6 +1040,7 @@ function frame(now) {
     if (messageTimer <= 0) message.textContent = '';
   }
 
+  updateSound(dt);
   renderer.render(scene, camera);
   drawHud();
   requestAnimationFrame(frame);

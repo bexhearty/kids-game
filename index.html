@@ -36,6 +36,8 @@
     #action { right: calc(24px + env(safe-area-inset-right)); bottom: calc(260px + env(safe-area-inset-bottom)); }
     #jump { right: calc(24px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom));
             width: 110px; height: 110px; border-radius: 50%; padding: 0; }
+    #vol { left: calc(16px + env(safe-area-inset-left)); top: calc(16px + env(safe-area-inset-top));
+           font-size: 24px; padding: 8px 14px; }
     #view { right: calc(16px + env(safe-area-inset-right)); top: calc(16px + env(safe-area-inset-top));
             font-size: 18px; padding: 10px 16px; }
     #hint { position: fixed; left: 0; right: 0; top: calc(14px + env(safe-area-inset-top)); text-align: center;
@@ -57,9 +59,10 @@
   <button id="action" class="ctrl btn hidden">Get in ✈️</button>
   <button id="jump" class="ctrl btn">Jump</button>
   <button id="view" class="ctrl btn hidden">👁 View</button>
+  <button id="vol" class="ctrl btn">🔊</button>
 
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=9"></script>
+  <script src="game.js?v=10"></script>
 </body>
 </html>
