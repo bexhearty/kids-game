@@ -126,6 +126,7 @@ function addPlayer(x, y) {
     person: person,
     jet: jet.group,
     flame: jet.flame,
+    shadow: jet.shadow,
     isJet: false,    // true when they've turned into an F-16
     lastTapTime: 0,  // When they last tapped on themselves (to spot a double-tap)
     legs: { left: legLeft, right: legRight },
@@ -140,30 +141,137 @@ function addPlayer(x, y) {
   return newPlayer;
 }
 
-// Build an F-16 fighter jet out of shapes, pointing to the right.
-// The stripe on the tail is the player's color, so you still know who is who.
+// The outline of an F-16, seen from above, with the nose pointing right.
+// These are the corners of the top half (x = forward/back, y = out toward the left wingtip).
+// We flip them to make the bottom half, because the jet is the same on both sides.
+const f16TopHalf = [
+  [48, 0],                                          // tip of the nose
+  [40, -1.6], [30, -3.2], [20, -4.6], [10, -5.6],   // nose and cockpit getting wider
+  [4, -6.6], [-2, -8.6], [-7, -11],                 // the "strake" that blends into the wing
+  [-22, -28],                                       // front edge of the wing, swept back
+  [-29, -28],                                       // the clipped wingtip
+  [-28, -9],                                        // back edge of the wing
+  [-33, -8.5],                                      // body between wing and tail
+  [-43, -19], [-48, -19],                           // tail wing (stabilator)
+  [-46, -6], [-46, -4.6],                           // back of the tail wing
+  [-52, -4]                                         // engine nozzle
+];
+
+// Make the whole outline: the top half, then the bottom half going back the other way.
+// "size" makes it bigger, and (ox, oy) moves it.
+function f16Outline(size, ox, oy) {
+  const top = f16TopHalf.map(function (p) { return { x: ox + p[0] * size, y: oy + p[1] * size }; });
+  const bottom = f16TopHalf.slice(1, -1).reverse().map(function (p) { return { x: ox + p[0] * size, y: oy - p[1] * size }; });
+  return top.concat([{ x: ox - 52 * size, y: oy + 4 * size }]).concat(bottom);
+}
+
+// Draw a picture of an F-16 once, and save it as a "texture" so we can use it over and over.
+// We draw it 3 times bigger than we need, then shrink it, so it looks sharp on iPad screens.
+const jetDetail = 3;
+function makeJetPictures(playerColor) {
+  const key = 'f16-' + playerColor;
+  if (scene.textures.exists(key)) return key; // Already made this one
+
+  const k = jetDetail;
+  const ox = 56 * k, oy = 34 * k;              // The middle of the picture
+  const w = 112 * k, h = 68 * k;               // How big the picture is
+  const P = function (x, y) { return { x: ox + x * k, y: oy + y * k }; };
+  const g = scene.make.graphics({ x: 0, y: 0, add: false });
+
+  const grey      = 0x9ba4ab;  // The F-16's light grey paint
+  const darkGrey  = 0x7c858c;  // Darker grey on the wings and tail
+  const lightGrey = 0xb9c1c7;  // Shine along the top of the body
+  const line      = 0x5f676d;  // Panel lines
+
+  // Missiles on the wingtips (drawn first, so the wing sits on top).
+  [-1, 1].forEach(function (side) {
+    const my = side * 28.4;                                            // right at the wingtip
+    g.fillStyle(0xe6e6e6);
+    g.fillRect(ox - 31 * k, oy + (my - 0.8) * k, 22 * k, 1.6 * k);    // missile body
+    g.fillStyle(0x777777);
+    g.fillTriangle(P(-9, my - 0.8).x, P(-9, my - 0.8).y,
+                   P(-9, my + 0.8).x, P(-9, my + 0.8).y,
+                   P(-6, my).x, P(-6, my).y);                         // missile nose
+    g.fillRect(ox - 31 * k, oy + (my - 1.8) * k, 2 * k, 3.6 * k);     // fins at the back
+    g.fillRect(ox - 13 * k, oy + (my - 1.4) * k, 1.4 * k, 2.8 * k);   // fins at the front
+  });
+
+  // The whole jet shape in light grey.
+  g.fillStyle(grey);
+  g.fillPoints(f16Outline(k, ox, oy), true);
+
+  // Darker grey on the wings and tail wings, so they look like separate parts.
+  [-1, 1].forEach(function (side) {
+    g.fillStyle(darkGrey);
+    g.fillPoints([P(-12, side * 13), P(-22, side * 28), P(-29, side * 28), P(-28, side * 9.5), P(-20, side * 9.5)], true);
+    g.fillPoints([P(-37, side * 9), P(-43, side * 19), P(-48, side * 19), P(-46, side * 6)], true);
+  });
+
+  // A shiny stripe along the top of the body.
+  g.fillStyle(lightGrey);
+  g.fillPoints([P(36, 0), P(20, -2), P(-30, -2.2), P(-44, 0), P(-30, 2.2), P(20, 2)], true);
+
+  // Panel lines, like the real metal plates on the jet.
+  g.lineStyle(0.35 * k, line, 0.8);
+  g.strokePoints(f16Outline(k, ox, oy), true);
+  [-1, 1].forEach(function (side) {
+    g.lineBetween(P(-20, side * 9.5).x, P(-20, side * 9.5).y, P(-12, side * 13).x, P(-12, side * 13).y); // flap line
+    g.lineBetween(P(-28, side * 9.5).x, P(-28, side * 9.5).y, P(-20, side * 9.5).x, P(-20, side * 9.5).y);
+    g.lineBetween(P(6, side * 4).x, P(6, side * 4).y, P(-34, side * 4).x, P(-34, side * 4).y);             // body seams
+  });
+  g.lineBetween(P(10, -5.6).x, P(10, -5.6).y, P(10, 5.6).x, P(10, 5.6).y); // behind the cockpit
+
+  // The engine nozzle at the back.
+  g.fillStyle(0x3d3d3d);
+  g.fillRect(ox - 52 * k, oy - 4 * k, 6 * k, 8 * k);
+  g.fillStyle(0x222222);
+  g.fillRect(ox - 52 * k, oy - 2.6 * k, 2 * k, 5.2 * k);
+
+  // The tall tail fin. From above it looks like a thin strip. It's painted in YOUR color!
+  g.fillStyle(playerColor);
+  g.fillPoints([P(-27, 0), P(-31, -0.9), P(-49, -0.8), P(-49, 0.8), P(-31, 0.9)], true);
+
+  // The bubble canopy where the pilot sits: dark gold glass with a shine.
+  g.fillStyle(0x4a4630);
+  g.fillEllipse(ox + 22 * k, oy, 18 * k, 6.4 * k);
+  g.fillStyle(0x8a8050);
+  g.fillEllipse(ox + 24 * k, oy - 1 * k, 9 * k, 2.2 * k);
+  g.fillStyle(0xffffff, 0.7);
+  g.fillEllipse(ox + 26 * k, oy - 1.4 * k, 4 * k, 1 * k);
+
+  g.generateTexture(key, w, h);
+  g.destroy();
+
+  // The shadow: the same shape, but see-through black.
+  if (!scene.textures.exists('f16-shadow')) {
+    const sg = scene.make.graphics({ x: 0, y: 0, add: false });
+    sg.fillStyle(0x000000, 0.22);
+    sg.fillPoints(f16Outline(k, ox, oy), true);
+    sg.generateTexture('f16-shadow', w, h);
+    sg.destroy();
+  }
+  return key;
+}
+
+// Build an F-16 fighter jet, pointing to the right.
 function buildJet(playerColor) {
   const s = scene;
-  const grey = 0xa7b0b8;      // Main body color
-  const darkGrey = 0x7d868f;  // Wings and edges
+  const key = makeJetPictures(playerColor);
 
-  // Triangles are made of 3 corner points: (x1, y1, x2, y2, x3, y3).
-  // setOrigin(0, 0) means those points are measured from the jet's center.
-  const flame     = s.add.triangle(0, 0, -36, -5, -36, 5, -52, 0, 0xff8800).setOrigin(0, 0); // engine fire
-  const wingTop   = s.add.triangle(0, 0, 8, -4, -14, -4, -14, -26, darkGrey).setOrigin(0, 0);  // top wing
-  const wingBot   = s.add.triangle(0, 0, 8, 4, -14, 4, -14, 26, darkGrey).setOrigin(0, 0);     // bottom wing
-  const tailTop   = s.add.triangle(0, 0, -24, -3, -34, -3, -34, -14, darkGrey).setOrigin(0, 0); // tail wing
-  const tailBot   = s.add.triangle(0, 0, -24, 3, -34, 3, -34, 14, darkGrey).setOrigin(0, 0);    // tail wing
-  const body      = s.add.rectangle(-4, 0, 60, 10, grey);                                       // long body
-  const nose      = s.add.triangle(0, 0, 26, -5, 26, 5, 40, 0, grey).setOrigin(0, 0);           // pointy nose
-  const engine    = s.add.rectangle(-35, 0, 4, 8, 0x555555);                                    // engine nozzle
-  const fin       = s.add.rectangle(-28, 0, 12, 3, playerColor);                                // tail fin in your color
-  const cockpit   = s.add.ellipse(14, 0, 14, 6, 0x66ccff);                                      // bubble canopy
+  // The afterburner: layers of fire coming out of the engine, hottest in the middle.
+  const flameOuter = s.add.triangle(0, 0, 0, -4.5, 0, 4.5, -26, 0, 0xff5500).setOrigin(0, 0).setAlpha(0.75);
+  const flameMid   = s.add.triangle(0, 0, 0, -3.2, 0, 3.2, -18, 0, 0xffaa22).setOrigin(0, 0);
+  const flameCore  = s.add.triangle(0, 0, 0, -1.8, 0, 1.8, -9, 0, 0xfff4cc).setOrigin(0, 0);
+  const flame = s.add.container(-51, 0, [flameOuter, flameMid, flameCore]);
 
-  const group = s.add.container(0, 0, [
-    flame, wingTop, wingBot, tailTop, tailBot, body, nose, engine, fin, cockpit
-  ]);
-  return { group: group, flame: flame };
+  // The shadow on the ground, a little below and to the right (like the sun is up and to the left).
+  const shadow = s.add.image(0, 0, 'f16-shadow').setScale(1 / jetDetail * 0.9);
+
+  // The jet picture itself.
+  const plane = s.add.image(0, 0, key).setScale(1 / jetDetail);
+
+  const group = s.add.container(0, 0, [shadow, flame, plane]);
+  return { group: group, flame: flame, shadow: shadow };
 }
 
 // Turn a player into an F-16 jet, or back into a person.
@@ -176,6 +284,8 @@ function transform(pl) {
   pl.character.x = clampX(pl.character.x, pl);
   pl.character.y = clampY(pl.character.y, pl);
   if (pl.target) pl.target = { x: clampX(pl.target.x, pl), y: clampY(pl.target.y, pl) };
+
+  if (pl.isJet) pl.flame.setVisible(false); // Engine starts off until you fly
 
   // A little "pop!" so you can see the change happen.
   pl.character.setScale(1.4);
@@ -210,13 +320,13 @@ function setTarget(pl, finger) {
 
 // Keep a character inside the screen.
 // The person reaches about 17 pixels left/right, 34 up, and 32 down from their center.
-// The jet can point any way, and reaches about 40 pixels from its center (nose to flame).
+// The jet can point any way, and reaches about 50 pixels from its center (nose to engine).
 function clampX(x, pl) {
-  if (pl && pl.isJet) return Phaser.Math.Clamp(x, 40, 760);
+  if (pl && pl.isJet) return Phaser.Math.Clamp(x, 50, 750);
   return Phaser.Math.Clamp(x, 17, 783);
 }
 function clampY(y, pl) {
-  if (pl && pl.isJet) return Phaser.Math.Clamp(y, 40, 560);
+  if (pl && pl.isJet) return Phaser.Math.Clamp(y, 50, 550);
   return Phaser.Math.Clamp(y, 34, 568);
 }
 
@@ -316,10 +426,17 @@ function movePlayer(pl, delta) {
       // Turn smoothly toward that angle instead of snapping (0.2 = how quickly it turns).
       pl.jet.rotation = Phaser.Math.Angle.RotateTo(pl.jet.rotation, wantAngle, 0.2);
       pl.flame.setVisible(true);
-      pl.flame.scaleX = 0.8 + Math.random() * 0.4; // Flicker!
+      pl.flame.scaleX = 0.75 + Math.random() * 0.5;  // Flicker!
+      pl.flame.scaleY = 0.9 + Math.random() * 0.2;
     } else {
       pl.flame.setVisible(false); // Engine off when standing still
     }
+
+    // Keep the shadow down and to the right on the screen, whichever way the jet is pointing.
+    // (The shadow is inside the turning jet, so we turn its position backwards to cancel that out.)
+    const r = -pl.jet.rotation;
+    pl.shadow.x = 10 * Math.cos(r) - 14 * Math.sin(r);
+    pl.shadow.y = 10 * Math.sin(r) + 14 * Math.cos(r);
     return; // Jets don't have legs to swing
   }
 
