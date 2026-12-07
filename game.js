@@ -17,6 +17,9 @@ const game = new Phaser.Game(config);
 
 let player;   // Our character
 let cursors;  // The arrow keys
+let legs = {};      // The character's legs, so we can swing them
+let arms = {};      // The character's arms, so we can swing them too
+let walkTime = 0;   // How long the character has been walking (used to time the steps)
 let target = null; // Where the character is walking to after a tap (null = nowhere)
 const speed = 200; // How fast the character moves (pixels per second)
 
@@ -28,10 +31,13 @@ function create() {
   const shirt = 0x3366ff;
   const pants = 0x444444;
 
-  const legLeft  = this.add.rectangle(-5, 22, 7, 20, pants);   // left leg
-  const legRight = this.add.rectangle(5, 22, 7, 20, pants);    // right leg
-  const armLeft  = this.add.rectangle(-14, -2, 6, 22, skin);   // left arm
-  const armRight = this.add.rectangle(14, -2, 6, 22, skin);    // right arm
+  // Legs and arms hang from the top (setOrigin(0.5, 0)), so they swing from the hip and shoulder.
+  const legLeft  = this.add.rectangle(-5, 12, 7, 20, pants).setOrigin(0.5, 0);   // left leg
+  const legRight = this.add.rectangle(5, 12, 7, 20, pants).setOrigin(0.5, 0);    // right leg
+  const armLeft  = this.add.rectangle(-14, -13, 6, 22, skin).setOrigin(0.5, 0);  // left arm
+  const armRight = this.add.rectangle(14, -13, 6, 22, skin).setOrigin(0.5, 0);   // right arm
+  legs = { left: legLeft, right: legRight };
+  arms = { left: armLeft, right: armRight };
   const body     = this.add.rectangle(0, 0, 20, 26, shirt);    // shirt
   const head     = this.add.circle(0, -22, 12, skin);          // head
   const eyeLeft  = this.add.circle(-4, -24, 2, 0x000000);      // left eye
@@ -73,6 +79,10 @@ function update(time, delta) {
   // delta = milliseconds since the last frame, so movement is smooth on any computer.
   const step = speed * (delta / 1000);
 
+  // Remember where we started this frame, so we can tell if the character moved.
+  const startX = player.x;
+  const startY = player.y;
+
   if (cursors) {
     const usingKeys = cursors.left.isDown || cursors.right.isDown || cursors.up.isDown || cursors.down.isDown;
     if (usingKeys) target = null; // Arrow keys cancel any tap destination
@@ -102,4 +112,21 @@ function update(time, delta) {
   // The person reaches about 17 pixels left/right, 34 up, and 32 down from their center.
   player.x = Phaser.Math.Clamp(player.x, 17, 783);
   player.y = Phaser.Math.Clamp(player.y, 34, 568);
+
+  // 5. Make the legs move!
+  const moved = player.x !== startX || player.y !== startY;
+  if (moved) {
+    // Swing back and forth like a pendulum. Math.sin goes smoothly from -1 to 1 and back.
+    walkTime += delta;
+    const swing = Math.sin(walkTime / 80) * 0.5; // 0.5 = how far they swing (in radians)
+    legs.left.rotation  =  swing;
+    legs.right.rotation = -swing;  // The other leg goes the opposite way
+    arms.left.rotation  = -swing;  // Arms swing opposite to the legs, like a real walk
+    arms.right.rotation =  swing;
+  } else {
+    // Standing still: legs and arms go back to hanging straight down.
+    walkTime = 0;
+    legs.left.rotation = legs.right.rotation = 0;
+    arms.left.rotation = arms.right.rotation = 0;
+  }
 }
