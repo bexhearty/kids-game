@@ -6,20 +6,60 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <title>My Phaser Game</title>
+  <title>Jet Island</title>
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #222; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #87bde8; }
     /* Stop the page from scrolling, zooming, or selecting text when fingers touch it */
-    body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-    #game { width: 100%; height: 100%; }
+    body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+           -webkit-tap-highlight-color: transparent; font-family: -apple-system, system-ui, sans-serif; }
+    canvas { display: block; }
+    #hud { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+    /* On-screen controls */
+    .ctrl { position: fixed; pointer-events: auto; touch-action: none; }
+    #joy { left: calc(20px + env(safe-area-inset-left)); bottom: calc(20px + env(safe-area-inset-bottom));
+           width: 150px; height: 150px; border-radius: 50%; background: rgba(255,255,255,0.18);
+           border: 3px solid rgba(255,255,255,0.5); }
+    #knob { position: absolute; left: 45px; top: 45px; width: 60px; height: 60px; border-radius: 50%;
+            background: rgba(255,255,255,0.8); box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
+    #throttle { right: calc(24px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom));
+                width: 64px; height: 220px; border-radius: 14px; background: rgba(0,0,0,0.3);
+                border: 3px solid rgba(255,255,255,0.5); overflow: hidden; }
+    #throttleFill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(90,220,120,0.7); }
+    #abZone { position: absolute; left: 0; right: 0; top: 0; height: 12%; background: rgba(255,90,40,0.35);
+              color: white; font-size: 12px; font-weight: bold; text-align: center; line-height: 26px; }
+    #throttleLabel { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; color: white;
+                     font-size: 13px; font-weight: bold; text-shadow: 0 1px 2px black; }
+    .btn { border: 3px solid rgba(255,255,255,0.7); border-radius: 18px; background: rgba(30,60,120,0.75);
+           color: white; font-size: 22px; font-weight: bold; padding: 14px 22px; text-shadow: 0 1px 2px black; }
+    .btn:active { background: rgba(60,110,200,0.9); }
+    #action { right: calc(24px + env(safe-area-inset-right)); bottom: calc(260px + env(safe-area-inset-bottom)); }
+    #jump { right: calc(24px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom));
+            width: 110px; height: 110px; border-radius: 50%; padding: 0; }
+    #view { right: calc(16px + env(safe-area-inset-right)); top: calc(16px + env(safe-area-inset-top));
+            font-size: 18px; padding: 10px 16px; }
+    #hint { position: fixed; left: 0; right: 0; top: calc(14px + env(safe-area-inset-top)); text-align: center;
+            color: white; font-size: 20px; font-weight: bold; text-shadow: 0 2px 4px rgba(0,0,0,0.8); pointer-events: none; }
+    #message { position: fixed; left: 0; right: 0; top: 38%; text-align: center; color: white; font-size: 44px;
+               font-weight: bold; text-shadow: 0 3px 8px rgba(0,0,0,0.8); pointer-events: none; }
+    .hidden { display: none; }
   </style>
-  <!-- Load the Phaser library from the internet -->
-  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+  <!-- Load three.js, the library that draws 3D worlds -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
 </head>
 <body>
-  <div id="game"></div>
+  <canvas id="hud"></canvas>
+  <div id="hint"></div>
+  <div id="message"></div>
+
+  <div id="joy" class="ctrl"><div id="knob"></div></div>
+  <div id="throttle" class="ctrl hidden"><div id="throttleFill"></div><div id="abZone">BURNER</div><div id="throttleLabel">0%</div></div>
+  <button id="action" class="ctrl btn hidden">Get in ✈️</button>
+  <button id="jump" class="ctrl btn">Jump</button>
+  <button id="view" class="ctrl btn hidden">👁 View</button>
+
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=8"></script>
+  <script src="game.js?v=9"></script>
 </body>
 </html>
