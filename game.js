@@ -7,8 +7,6 @@
 const walkSpeed = 4.5;        // Walking speed (meters per second)
 const runSpeed = 10;          // Running speed (hold Shift, or push the joystick all the way)
 const runwayHeight = 12;      // How high the runway is above the sea (meters)
-const takeoffSpeed = 65;      // The jet needs this speed (meters per second) to lift off (65 m/s = 234 km/h)
-const stallSpeed = 55;        // Slower than this in the air and the wings stop lifting!
 const pullBackToClimb = true; // Like a real jet: pull the stick back (down) to point the nose up.
                               // Change to false if you want "up = nose up".
 
@@ -141,25 +139,57 @@ for (let s = -18; s <= 18; s += 4.5) {                                          
 }
 flatPaint(80, 120, 0x55575a, -65, 520, runwayHeight + 0.04);   // parking area by the hangar
 
-// A hangar (a big building with a round roof), facing the runway
-const hangarX = -135, hangarZ = 520;
-box(60, 8, 44, 0x9aa1a6, hangarX, runwayHeight + 4, hangarZ);                  // walls
+// A hangar (a big building with a round roof). The big door faces the runway, and you can walk inside!
+const hangarX = -135, hangarZ = 520;           // The middle of the hangar
+const hangarFront = hangarX + 30, hangarBack = hangarX - 30, hangarHalfWidth = 22, hangarDoorHalf = 15;
+const hangarMat = new THREE.MeshLambertMaterial({ color: 0x9aa1a6, side: THREE.DoubleSide });
+
+// The end walls: a rectangle with a half-circle on top. The front one has a big doorway cut out.
+function hangarEnd(x, withDoor) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-hangarHalfWidth, 0);
+  shape.lineTo(hangarHalfWidth, 0);
+  shape.lineTo(hangarHalfWidth, 8);
+  shape.absarc(0, 8, hangarHalfWidth, 0, Math.PI, false);
+  shape.lineTo(-hangarHalfWidth, 0);
+  if (withDoor) {
+    const hole = new THREE.Path();
+    hole.moveTo(-hangarDoorHalf, 0); hole.lineTo(-hangarDoorHalf, 18); hole.lineTo(hangarDoorHalf, 18); hole.lineTo(hangarDoorHalf, 0);
+    shape.holes.push(hole);
+  }
+  const wall = new THREE.Mesh(new THREE.ShapeGeometry(shape, 24), hangarMat);
+  wall.rotation.y = Math.PI / 2;
+  wall.position.set(x, runwayHeight, hangarZ);
+  scene.add(wall);
+}
+hangarEnd(hangarFront, true);
+hangarEnd(hangarBack, false);
+[-1, 1].forEach(function (side) {                                               // the long side walls
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(60, 8), hangarMat);
+  wall.position.set(hangarX, runwayHeight + 4, hangarZ + side * hangarHalfWidth);
+  scene.add(wall);
+});
 const roof = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 60, 24, 1, true, 0, Math.PI),
   new THREE.MeshLambertMaterial({ color: 0x8c949a, side: THREE.DoubleSide }));
 roof.rotation.z = Math.PI / 2;                                                  // Lay the half-tube on its side
 roof.position.set(hangarX, runwayHeight + 8, hangarZ);
 scene.add(roof);
-[-1, 1].forEach(function (end) {                                                // round ends
-  const wall = new THREE.Mesh(new THREE.CircleGeometry(22, 24, 0, Math.PI),
-    new THREE.MeshLambertMaterial({ color: 0x9aa1a6, side: THREE.DoubleSide }));
-  wall.rotation.y = Math.PI / 2;
-  wall.position.set(hangarX + end * 30, runwayHeight + 8, hangarZ);
-  scene.add(wall);
-});
-const door = new THREE.Mesh(new THREE.PlaneGeometry(30, 18), new THREE.MeshLambertMaterial({ color: 0x2b2b2b }));
-door.rotation.y = Math.PI / 2;
-door.position.set(hangarX + 30.1, runwayHeight + 9, hangarZ);                  // big dark doorway
-scene.add(door);
+flatPaint(59, 43, 0x6a6d70, hangarX, hangarZ, runwayHeight + 0.06);            // smooth concrete floor
+flatPaint(14, 14, 0xd9b030, hangarX - 2, hangarZ, runwayHeight + 0.08);        // yellow display spot
+const hangarLight = new THREE.PointLight(0xfff2dd, 0.8, 60);                    // lights inside
+hangarLight.position.set(hangarX, runwayHeight + 20, hangarZ);
+scene.add(hangarLight);
+
+// Are you inside the hangar?
+function inHangar(x, z) {
+  return x > hangarBack + 0.6 && x < hangarFront && Math.abs(z - hangarZ) < hangarHalfWidth - 0.6;
+}
+// Walls stop you, except at the big doorway.
+function hangarBlocks(oldX, oldZ, newX, newZ) {
+  if (inHangar(oldX, oldZ) === inHangar(newX, newZ)) return false;    // Not going through a wall
+  const atDoor = Math.abs(newZ - hangarZ) < hangarDoorHalf - 0.5 && Math.max(oldX, newX) > hangarFront - 1.5;
+  return !atDoor;
+}
 
 // A control tower
 box(10, 30, 10, 0xd8d4c8, -95, runwayHeight + 15, 380);   // tower
@@ -356,33 +386,274 @@ function buildJet() {
   });
   group.add(gear);
 
-  // Inside the cockpit: the dashboard with glowing screens and dials, and the cockpit sides.
-  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.32, 0.2), new THREE.MeshLambertMaterial({ color: 0x2a2d30 }));
-  dash.position.set(0, 0.52, -3.75);
-  group.add(dash);
-  [[-0.27, 0x2a9a4a], [0.27, 0x2a6ab0]].forEach(function (s) {   // two screens
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.18), new THREE.MeshBasicMaterial({ color: s[1] }));
-    screen.position.set(s[0], 0.53, -3.64);
-    group.add(screen);
-  });
-  [-0.06, 0.06].forEach(function (x) {                             // two round dials
-    const dial = new THREE.Mesh(new THREE.CircleGeometry(0.045, 16), new THREE.MeshBasicMaterial({ color: 0xdddddd }));
-    dial.position.set(x, 0.58, -3.64);
-    group.add(dial);
-  });
-  [-1, 1].forEach(function (side) {                                // the sides of the cockpit
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 2.2), new THREE.MeshLambertMaterial({ color: 0x3a3f44 }));
-    rail.position.set(side * 0.5, 0.62, -2.9);
-    group.add(rail);
-  });
+  addCockpit(group, new THREE.Vector3(0, 0.9, -2.95));
 
   return { group: group, flame: flame, gear: gear, canopy: canopy };
 }
 
-const jetParts = buildJet();
-scene.add(jetParts.group);
-const jetGearHeight = 1.7;  // How high the middle of the jet is above the ground when on its wheels
-const pilotEye = new THREE.Vector3(0, 0.9, -2.95); // Where your eyes are, inside the cockpit
+
+// Inside every cockpit: a dashboard with glowing screens and dials, and the cockpit sides.
+// "eye" is where the pilot's eyes are, and everything is placed in front of that.
+function addCockpit(group, eye, wide) {
+  const w = wide || 1;
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.95 * w, 0.32, 0.2), new THREE.MeshLambertMaterial({ color: 0x2a2d30 }));
+  dash.position.set(eye.x, eye.y - 0.38, eye.z - 0.8);
+  group.add(dash);
+  [[-0.27, 0x2a9a4a], [0.27, 0x2a6ab0]].forEach(function (s) {   // two screens
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.18), new THREE.MeshBasicMaterial({ color: s[1] }));
+    screen.position.set(eye.x + s[0] * w, eye.y - 0.37, eye.z - 0.69);
+    group.add(screen);
+  });
+  [-0.06, 0.06].forEach(function (x) {                             // two round dials
+    const dial = new THREE.Mesh(new THREE.CircleGeometry(0.045, 16), new THREE.MeshBasicMaterial({ color: 0xdddddd }));
+    dial.position.set(eye.x + x, eye.y - 0.32, eye.z - 0.69);
+    group.add(dial);
+  });
+  [-1, 1].forEach(function (side) {                                // the sides of the cockpit
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 2.2), new THREE.MeshLambertMaterial({ color: 0x3a3f44 }));
+    rail.position.set(eye.x + side * 0.5 * w, eye.y - 0.28, eye.z + 0.05);
+    group.add(rail);
+  });
+}
+
+// A simple set of wheels. Each wheel is [sideways, forward]; "drop" is how far below the middle they reach.
+function addWheels(group, spots, drop, size) {
+  const gear = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: 0x5c646a, roughness: 0.7 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.9 });
+  spots.forEach(function (w) {
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.07 * size, 0.07 * size, drop - 0.3 * size, 6), metal);
+    strut.position.set(w[0], -(drop - 0.3 * size) / 2, w[1]);
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.3 * size, 0.3 * size, 0.22 * size, 12), rubber);
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(w[0], -drop + 0.3 * size, w[1]);
+    gear.add(strut, wheel);
+  });
+  group.add(gear);
+  return gear;
+}
+
+// Spin an outline into a round body (forward = -Z). Each point is [radius, forward].
+// The body is only painted on the outside, so when you sit inside it you can still see out.
+function roundBody(points, material, segments) {
+  const sorted = points.slice().sort(function (a, b) { return a[1] - b[1]; });
+  const geo = new THREE.LatheGeometry(sorted.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), segments || 16);
+  geo.rotateX(-Math.PI / 2);
+  const outsideOnly = material.clone();
+  outsideOnly.side = THREE.FrontSide;
+  return new THREE.Mesh(geo, outsideOnly);
+}
+
+// Mirror half an outline (the left side) to make the whole thing. Points are [sideways, back].
+function mirrorOutline(half) {
+  const other = half.slice(1, -1).reverse().map(function (p) { return [-p[0], p[1]]; });
+  return half.concat(other).map(function (p) { return [p[0], -p[1]]; });
+}
+
+// A flat shape seen from above, made thick (forward = -Z). Each point is [sideways, forward].
+function flatPart(points, thickness, material) {
+  const shape = new THREE.Shape();
+  points.forEach(function (p, i) { if (i === 0) shape.moveTo(p[0], p[1]); else shape.lineTo(p[0], p[1]); });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  return new THREE.Mesh(geo, material);
+}
+
+// A fin standing up (forward = -Z). Each point is [forward, up].
+function finPart(points, thickness, material) {
+  const shape = new THREE.Shape();
+  points.forEach(function (p, i) { if (i === 0) shape.moveTo(p[0], p[1]); else shape.lineTo(p[0], p[1]); });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  geo.rotateY(Math.PI / 2);
+  geo.translate(-thickness / 2, 0, 0);
+  return new THREE.Mesh(geo, material);
+}
+
+function paint(color, shiny) {
+  return new THREE.MeshStandardMaterial({ color: color, roughness: shiny ? 0.35 : 0.6, metalness: 0.25, flatShading: true, side: THREE.DoubleSide });
+}
+
+// ---- A small propeller plane, with the wing on top (a bit like the planes people learn to fly in) ----
+function buildPropPlane() {
+  const group = new THREE.Group();
+  const red = paint(0xd8342c), white = paint(0xf2f2f2), dark = paint(0x222222);
+  group.add(roundBody([[0, -4.0], [0.4, -3.7], [0.62, -2.8], [0.68, -1.0], [0.6, 0.6], [0.35, 2.6], [0.16, 4.2], [0, 4.3]].map(function (p) { return [p[0], -p[1]]; }), white));
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.18, 5.5), red);
+  stripe.position.set(0, -0.05, 0.6);
+  group.add(stripe);
+  const windows = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.5, 1.8), new THREE.MeshStandardMaterial({ color: 0x223344, roughness: 0.1, metalness: 0.6 }));
+  windows.position.set(0, 0.32, -1.3);
+  group.add(windows);
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(11, 0.16, 1.5), red);   // wing on top
+  wing.position.set(0, 0.75, -1.0);
+  group.add(wing);
+  [-1, 1].forEach(function (side) {                                        // wing struts
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.3, 6), dark);
+    strut.position.set(side * 1.6, 0.05, -0.9);
+    strut.rotation.z = side * 1.05;
+    group.add(strut);
+  });
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.1, 0.9), red);
+  tail.position.set(0, 0.1, 3.7);
+  group.add(tail);
+  group.add(finPart([[3.0, 0.1], [4.3, 0.1], [4.3, 1.5], [3.8, 1.5]].map(function (p) { return [-p[0], p[1]]; }), 0.1, red));
+  // The propeller: it spins when the engine runs!
+  const prop = new THREE.Group();
+  prop.position.set(0, 0, -4.05);
+  const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.45, 12), dark);
+  spinner.rotation.x = -Math.PI / 2;
+  prop.add(spinner);
+  [0, Math.PI].forEach(function (a) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.9, 0.04), dark);
+    blade.position.y = 0.45;
+    const holder = new THREE.Group();
+    holder.rotation.z = a;
+    holder.add(blade);
+    prop.add(holder);
+  });
+  group.add(prop);
+  const gear = addWheels(group, [[0, -2.8], [-1.1, 0.0], [1.1, 0.0]], 1.25, 0.8);
+  addCockpit(group, new THREE.Vector3(0, 0.42, -1.25), 1.1);
+  return { group: group, gear: gear, prop: prop, canopy: windows };
+}
+
+// ---- A big passenger airliner (white with a blue stripe) ----
+function buildAirliner() {
+  const group = new THREE.Group();
+  const white = paint(0xf3f3f3, true), blue = paint(0x1f4fa0), grey = paint(0xb8bec4), dark = paint(0x2a2a2a);
+  group.add(roundBody([[0, -19.5], [0.9, -19], [1.6, -17.8], [2.0, -15.5], [2.05, 10], [1.6, 15], [0.7, 19], [0.2, 19.6]].map(function (p) { return [p[0], -p[1]]; }), white, 20));
+  [-1, 1].forEach(function (side) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 28), blue);   // blue stripe
+    stripe.position.set(side * 2.03, -0.1, -1);
+    group.add(stripe);
+    const windowsRow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 27), dark); // passenger windows
+    windowsRow.position.set(side * 2.0, 0.55, -1.5);
+    group.add(windowsRow);
+  });
+  const cockpitWindows = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 1.2), dark);
+  cockpitWindows.position.set(0, 0.95, -17.6);
+  cockpitWindows.rotation.x = 0.4;
+  group.add(cockpitWindows);
+  // Swept-back wings, low down
+  // (Going around the outline: wing front at the body, wingtip, wing back at the body.)
+  const wings = flatPart(mirrorOutline([[0, -4], [-17, 9.3], [-17, 11], [0, 4]]), 0.45, grey);
+  wings.position.y = -1.4;
+  group.add(wings);
+  // Two big engines under the wings
+  [-1, 1].forEach(function (side) {
+    const engine = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.0, 4.2, 18, 1, true), white);
+    engine.rotation.x = Math.PI / 2;
+    engine.position.set(side * 6.5, -2.3, -2.2);
+    group.add(engine);
+    const fan = new THREE.Mesh(new THREE.CircleGeometry(1.05, 18), dark);
+    fan.position.set(side * 6.5, -2.3, -4.25);
+    fan.rotation.y = Math.PI;
+    group.add(fan);
+  });
+  // Tail: tall blue fin and small tail wings
+  group.add(finPart([[-12, 1.2], [-19.5, 1.2], [-20.5, 9.5], [-17.5, 9.5]].map(function (p) { return [p[0], p[1]]; }), 0.4, blue));
+  const stabs = flatPart(mirrorOutline([[0, 14.5], [-7, 19], [-7, 20.5], [0, 19]]), 0.3, grey);
+  stabs.position.y = 0.6;
+  group.add(stabs);
+  const gear = addWheels(group, [[0, -15], [-3.2, 1.5], [3.2, 1.5], [-2.2, 1.5], [2.2, 1.5]], 4.0, 1.8);
+  addCockpit(group, new THREE.Vector3(0, 0.9, -16.6), 1.6);
+  return { group: group, gear: gear, canopy: cockpitWindows };
+}
+
+// ---- A dark stealth flying-wing jet ----
+function buildStealth() {
+  const group = new THREE.Group();
+  const dark = paint(0x3a3d42), darker = paint(0x26282c);
+  // The whole plane is one big pointy wing, with a zig-zag back edge
+  const wing = flatPart(mirrorOutline([[0, -9.5], [9.5, 3.5], [7.5, 5.0], [5.0, 3.0], [2.5, 5.0], [0, 3.2]]), 0.35, dark);
+  wing.position.y = -0.2;
+  group.add(wing);
+  // A smooth hump in the middle, where the pilot and engines are
+  const hump = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), dark);
+  hump.scale.set(1.5, 0.75, 7.5);
+  hump.position.set(0, 0.05, -1.0);
+  group.add(hump);
+  // Two small tail fins, tilted outward
+  [-1, 1].forEach(function (side) {
+    const fin = finPart([[1.0, 0], [3.2, 0], [3.4, 1.8], [2.6, 1.8]].map(function (p) { return [-p[0], p[1]]; }), 0.1, darker);
+    fin.position.set(side * 1.6, 0.2, 0);
+    fin.rotation.z = -side * 0.5;
+    group.add(fin);
+  });
+  // Engine exhausts at the back
+  [-0.8, 0.8].forEach(function (x) {
+    const exhaust = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.35, 0.3), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+    exhaust.position.set(x, 0.05, 4.4);
+    group.add(exhaust);
+  });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0x8fc8ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.4, 3.5, 12, 1, true), flameMat);
+  flame.geometry.translate(0, -1.75, 0);
+  flame.rotation.x = -Math.PI / 2;
+  flame.position.set(0, 0.05, 4.6);
+  flame.scale.x = 2.6;
+  group.add(flame);
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 10),
+    new THREE.MeshStandardMaterial({ color: 0x5a4a20, roughness: 0.15, metalness: 0.8, transparent: true, opacity: 0.8 }));
+  canopy.scale.set(1, 0.7, 2.6);
+  canopy.position.set(0, 0.62, -4.2);
+  group.add(canopy);
+  const gear = addWheels(group, [[0, -5.5], [-1.6, 1.0], [1.6, 1.0]], 1.6, 1);
+  addCockpit(group, new THREE.Vector3(0, 0.85, -4.2));
+  return { group: group, gear: gear, flame: flame, canopy: canopy };
+}
+
+// ---- All the planes you can choose in the hangar, and how each one flies ----
+// thrust = engine power, burner = extra afterburner power (0 = none), drag = how much the air slows it,
+// takeoff / stall = speeds in meters per second, pitch / roll / turn = how quickly it moves,
+// wheels = how high its middle is above the ground, eye = where you sit, chase = where the outside camera goes,
+// reach = how close you must be to get in, sound = what the engine sounds like.
+const PLANES = {
+  f16: {
+    name: 'F-16 Fighter', icon: '✈️', about: 'Fast and nimble',
+    build: buildJet, thrust: 8, burner: 5, drag: 0.000151, takeoff: 65, stall: 55,
+    pitch: 1.0, roll: 2.2, turn: 0.65, wheels: 1.7, eye: [0, 0.9, -2.95], chase: [0, 4.5, 22],
+    length: 16, reach: 12, bump: 3.5, sound: 'jet'
+  },
+  prop: {
+    name: 'Propeller Plane', icon: '🛩️', about: 'Slow and easy - great for learning',
+    build: buildPropPlane, thrust: 4, burner: 0, drag: 0.0008, takeoff: 30, stall: 22,
+    pitch: 0.9, roll: 1.6, turn: 0.8, wheels: 1.25, eye: [0, 0.42, -1.25], chase: [0, 3.2, 14],
+    length: 9, reach: 9, bump: 3, sound: 'prop'
+  },
+  airliner: {
+    name: 'Airliner', icon: '🛫', about: 'Huge! Needs lots of runway',
+    build: buildAirliner, thrust: 4.5, burner: 0, drag: 0.00007, takeoff: 75, stall: 62,
+    pitch: 0.45, roll: 0.7, turn: 0.4, wheels: 4.0, eye: [0, 0.9, -16.6], chase: [0, 12, 75],
+    length: 40, reach: 24, bump: 7, sound: 'airliner'
+  },
+  stealth: {
+    name: 'Stealth Jet', icon: '🦇', about: 'The fastest of all',
+    build: buildStealth, thrust: 9, burner: 6, drag: 0.000133, takeoff: 70, stall: 58,
+    pitch: 1.2, roll: 2.6, turn: 0.75, wheels: 1.6, eye: [0, 0.85, -4.2], chase: [0, 4.5, 26],
+    length: 19, reach: 13, bump: 4, sound: 'jet'
+  }
+};
+
+let planeType = 'f16';
+try { const saved = localStorage.getItem('jetIslandPlane'); if (saved && PLANES[saved]) planeType = saved; } catch (e) {}
+let plane = PLANES[planeType];
+let jetParts = null;
+let jetGearHeight = plane.wheels;              // How high the middle of the plane is above the ground on its wheels
+let pilotEye = new THREE.Vector3();            // Where your eyes are, inside the cockpit
+
+// Swap to a different plane: remove the old one and build the new one.
+function usePlane(type) {
+  if (jetParts) scene.remove(jetParts.group);
+  planeType = type;
+  plane = PLANES[type];
+  jetParts = plane.build();
+  scene.add(jetParts.group);
+  jetGearHeight = plane.wheels;
+  pilotEye.set(plane.eye[0], plane.eye[1], plane.eye[2]);
+  try { localStorage.setItem('jetIslandPlane', type); } catch (e) {}
+}
+usePlane(planeType);
 
 const jet = {
   speed: 0,          // meters per second
@@ -472,6 +743,47 @@ let messageTimer = 0;
 function showMessage(text, seconds) { message.textContent = text; messageTimer = seconds; }
 
 // ===================================================================================
+// 6b. THE PLANE PICKER (inside the hangar)
+// ===================================================================================
+const pickerBox = document.getElementById('picker');
+let preview = null;   // A copy of your chosen plane, on display in the hangar
+
+function showPreview() {
+  if (preview) scene.remove(preview);
+  const parts = plane.build();
+  preview = parts.group;
+  if (parts.flame) parts.flame.visible = false;
+  const size = Math.min(1, 24 / plane.length);   // Shrink big planes so they fit in the hangar
+  preview.scale.setScalar(size);
+  preview.position.set(hangarX - 2, runwayHeight + plane.wheels * size, hangarZ);
+  scene.add(preview);
+}
+
+// Make a button for every plane
+Object.keys(PLANES).forEach(function (type) {
+  const p = PLANES[type];
+  const card = document.createElement('button');
+  card.className = 'planeCard';
+  card.dataset.type = type;
+  card.innerHTML = '<span class="planeIcon">' + p.icon + '</span><b>' + p.name + '</b><small>' + p.about + '</small>';
+  card.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    if (type === planeType) return;
+    usePlane(type);
+    parkJet();
+    showPreview();
+    markChosen();
+    sfx.clunk();
+    showMessage(p.icon + ' ' + p.name + ' is waiting on the runway!', 2.5);
+  });
+  pickerBox.appendChild(card);
+});
+function markChosen() {
+  pickerBox.querySelectorAll('.planeCard').forEach(function (c) { c.classList.toggle('chosen', c.dataset.type === planeType); });
+}
+function showPicker(on) { pickerBox.classList.toggle('hidden', !on); }
+
+// ===================================================================================
 // 7. WALKING, GETTING IN AND OUT
 // ===================================================================================
 let mode = 'walk';      // 'walk', 'fly' or 'crashed'
@@ -531,8 +843,8 @@ function updateWalking(dt) {
   // Don't walk into the sea, and don't walk through the jet.
   const jp = jetParts.group.position;
   const newDist = Math.hypot(nx - jp.x, nz - jp.z), oldDist = Math.hypot(p.x - jp.x, p.z - jp.z);
-  const intoJet = newDist < 3.5 && newDist < oldDist;
-  if (groundHeight(nx, nz) > 0.3 && !intoJet) { p.x = nx; p.z = nz; }
+  const intoJet = newDist < plane.bump && newDist < oldDist;
+  if (groundHeight(nx, nz) > 0.3 && !intoJet && !hangarBlocks(p.x, p.z, nx, nz)) { p.x = nx; p.z = nz; }
 
   // Jumping and falling
   const floor = groundHeight(p.x, p.z);
@@ -561,9 +873,16 @@ function updateWalking(dt) {
   camera.lookAt(p.x, p.y + 1.5, p.z);
 
   // Close to the jet? Then you can get in!
-  const nearJet = oldDist < 12 && jet.onGround;
+  const nearJet = oldDist < plane.reach && jet.onGround;
   actionReady = nearJet ? 'in' : null;
-  hint.textContent = nearJet ? '' : 'Walk to the jet ✈️';
+  const inside = inHangar(p.x, p.z);
+  showPicker(inside);
+  if (inside) hint.textContent = 'Choose your plane! 🛠️';
+  else if (nearJet) hint.textContent = '';
+  else hint.textContent = 'Walk to your plane ✈️  or into the hangar 🛠️ to change it';
+
+  // Inside the hangar, the plane you picked spins slowly on the yellow spot
+  if (preview) preview.rotation.y += dt * 0.5;
 }
 
 // ===================================================================================
@@ -573,6 +892,7 @@ const tmpQ = new THREE.Quaternion();
 const axisX = new THREE.Vector3(1, 0, 0), axisY = new THREE.Vector3(0, 1, 0), axisZ = new THREE.Vector3(0, 0, 1);
 
 function burnerOn() {
+  if (!plane.burner) return false;  // Only some planes have an afterburner
   return keys.ShiftLeft || keys.ShiftRight || jet.throttle > 0.88; // Afterburner!
 }
 
@@ -598,9 +918,9 @@ function updateFlying(dt) {
   const burner = burnerOn();
 
   // Engine power pushes forward, air pushes back (more air push the faster you go).
-  // (Top speed is about 830 km/h, or 1050 km/h with the afterburner.)
-  const push = jet.throttle * 8 + (burner ? 5 : 0);
-  const airDrag = 0.000151 * jet.speed * jet.speed;
+  // (Each plane has its own power and drag - see PLANES above.)
+  const push = jet.throttle * plane.thrust + (burner ? plane.burner : 0);
+  const airDrag = plane.drag * jet.speed * jet.speed;
   jet.speed += (push - airDrag) * dt;
 
   if (jet.onGround) {
@@ -610,7 +930,7 @@ function updateFlying(dt) {
     // Steer with the nose wheel (you need to be moving to turn)
     jet.heading -= (rollIn + yawIn) * 0.6 * Math.min(1, jet.speed / 5) * dt;
     // Pull back to lift the nose, once you're going fast enough
-    if (pitchIn > 0.2 && jet.speed > takeoffSpeed) jet.groundPitch = Math.min(0.25, jet.groundPitch + 0.5 * dt);
+    if (pitchIn > 0.2 && jet.speed > plane.takeoff) jet.groundPitch = Math.min(0.25, jet.groundPitch + 0.5 * dt);
     else jet.groundPitch = Math.max(0, jet.groundPitch - 0.5 * dt);
 
     p.x -= Math.sin(jet.heading) * jet.speed * dt;
@@ -625,7 +945,7 @@ function updateFlying(dt) {
     if (bumpy > 4 && jet.speed > 20) return crash('Bumped into a hill! 💥', false);
 
     // Nose up and fast enough? Take off!
-    if (jet.groundPitch > 0.12 && jet.speed > takeoffSpeed) {
+    if (jet.groundPitch > 0.12 && jet.speed > plane.takeoff) {
       jet.onGround = false;
       p.y += 0.5;
       showMessage('Take off! 🛫', 1.5);
@@ -633,8 +953,8 @@ function updateFlying(dt) {
   } else {
     // ---- Flying in the air ----
     // Turn the jet around its own middle: pitch (nose up/down), roll (tilt), yaw (rudder)
-    g.quaternion.multiply(tmpQ.setFromAxisAngle(axisX, pitchIn * 1.0 * dt));
-    g.quaternion.multiply(tmpQ.setFromAxisAngle(axisZ, -rollIn * 2.2 * dt));
+    g.quaternion.multiply(tmpQ.setFromAxisAngle(axisX, pitchIn * plane.pitch * dt));
+    g.quaternion.multiply(tmpQ.setFromAxisAngle(axisZ, -rollIn * plane.roll * dt));
     g.quaternion.multiply(tmpQ.setFromAxisAngle(axisY, -yawIn * 0.4 * dt));
 
     const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion);
@@ -642,7 +962,7 @@ function updateFlying(dt) {
     const bank = Math.asin(Math.max(-1, Math.min(1, -rightWing.y)));  // How much the wings tilt (right = positive)
 
     // When the wings tilt, the jet turns that way (that's how real planes turn!)
-    g.quaternion.premultiply(tmpQ.setFromAxisAngle(axisY, -Math.sin(bank) * 0.65 * dt));
+    g.quaternion.premultiply(tmpQ.setFromAxisAngle(axisY, -Math.sin(bank) * plane.turn * dt));
     // If you let go of the stick, the computer gently levels the wings (real F-16s help the pilot too)
     if (Math.abs(rollIn) < 0.1) g.quaternion.multiply(tmpQ.setFromAxisAngle(axisZ, bank * 1.0 * dt));
 
@@ -651,7 +971,7 @@ function updateFlying(dt) {
     jet.speed = Math.max(0, jet.speed);
 
     // Too slow? The wings stop lifting: the jet sinks and the nose drops (a "stall")
-    const lift = Math.min(1, Math.max(0, (jet.speed - 35) / (stallSpeed - 35)));
+    const lift = Math.min(1, Math.max(0, (jet.speed - plane.stall * 0.65) / (plane.stall * 0.35)));
     if (lift < 1) g.quaternion.multiply(tmpQ.setFromAxisAngle(axisX, -(1 - lift) * 0.7 * dt));
 
     // Too far from the island? The jet turns back by itself.
@@ -689,13 +1009,19 @@ function updateFlying(dt) {
   }
 
   // Wheels down near the ground, up when flying high
-  jetParts.gear.visible = jet.onGround || p.y - Math.max(0, groundHeight(p.x, p.z)) < 80;
+  // (The propeller plane's wheels don't fold away.)
+  jetParts.gear.visible = plane.sound === 'prop' || jet.onGround || p.y - Math.max(0, groundHeight(p.x, p.z)) < 80;
 
   // Fire from the engine: bigger with more power
-  const fire = jet.throttle + (burner ? 1.2 : 0);
-  jetParts.flame.visible = fire > 0.05;
-  jetParts.flame.scale.set(0.6 + fire * 0.3, 0.2 + fire * (0.9 + Math.random() * 0.3), 0.6 + fire * 0.3);
-  jetParts.flame.material.color.setHex(burner ? 0xff8a30 : 0xffc070);
+  if (jetParts.flame) {
+    const fire = jet.throttle + (burner ? 1.2 : 0);
+    const wide = planeType === 'stealth' ? 2.6 : 1;
+    jetParts.flame.visible = fire > 0.05;
+    jetParts.flame.scale.set((0.6 + fire * 0.3) * wide, 0.2 + fire * (0.9 + Math.random() * 0.3), 0.6 + fire * 0.3);
+    if (planeType === 'f16') jetParts.flame.material.color.setHex(burner ? 0xff8a30 : 0xffc070);
+  }
+  // Spin the propeller
+  if (jetParts.prop) jetParts.prop.rotation.z += (8 + jet.throttle * 50) * dt;
 
   // The camera: inside the cockpit, or behind the jet
   g.updateMatrixWorld();
@@ -704,16 +1030,16 @@ function updateFlying(dt) {
     camera.position.copy(pilotEye).applyMatrix4(g.matrixWorld);
     camera.quaternion.copy(g.quaternion);
   } else {
-    const want = new THREE.Vector3(0, 4.5, 22).applyMatrix4(g.matrixWorld);
+    const want = new THREE.Vector3(plane.chase[0], plane.chase[1], plane.chase[2]).applyMatrix4(g.matrixWorld);
     want.y = Math.max(want.y, Math.max(0, groundHeight(want.x, want.z)) + 2);
     camera.position.lerp(want, 1 - Math.exp(-5 * dt));
-    camera.lookAt(new THREE.Vector3(0, 1.5, -10).applyMatrix4(g.matrixWorld));
+    camera.lookAt(new THREE.Vector3(0, plane.chase[1] * 0.3, -plane.length * 0.6).applyMatrix4(g.matrixWorld));
   }
 
   // Can you climb out? Only when stopped on the ground.
   actionReady = jet.onGround && jet.speed < 3 ? 'out' : null;
   if (jet.onGround && jet.speed < 1 && jet.throttle < 0.1) hint.textContent = 'Slide the throttle up ⬆️ to go';
-  else if (jet.onGround && jet.speed < takeoffSpeed) hint.textContent = 'Faster... then pull back to take off!';
+  else if (jet.onGround && jet.speed < plane.takeoff) hint.textContent = 'Faster... then pull back to take off!';
   else if (jet.onGround) hint.textContent = 'Pull back! ⬇️';
   else hint.textContent = '';
 }
@@ -750,7 +1076,7 @@ function crash(text, splash) {
   }
 
   // Watch from outside
-  const back = new THREE.Vector3(0, 12, 45).applyQuaternion(jetParts.group.quaternion);
+  const back = new THREE.Vector3(0, 12, 30 + plane.length).applyQuaternion(jetParts.group.quaternion);
   camera.position.copy(p).add(back);
   camera.position.y = Math.max(camera.position.y, p.y + 10);
   camera.lookAt(p);
@@ -889,12 +1215,30 @@ function updateSound(dt) {
   if (mode === 'fly') {
     const t = jet.throttle, fast = Math.min(1, jet.speed / 300);
     const inside = jet.view === 'cockpit' ? 0.6 : 1;  // Sounds a bit muffled inside the cockpit
-    slide(snd.roar.gain.gain, 0.22 + 0.4 * t);
-    slide(snd.roar.filter.frequency, (250 + 1500 * t) * inside);
-    slide(snd.rumble.gain.gain, 0.10 + 0.10 * t);
-    slide(snd.rumble.source.frequency, 55 + 70 * t);
-    slide(snd.whine.gain.gain, 0.012 + 0.02 * t);
-    slide(snd.whine.source.frequency, 1700 + 2000 * t);
+    if (plane.sound === 'prop') {
+      // A propeller engine: a buzzy "brrrrr" that gets higher with more power
+      slide(snd.roar.gain.gain, 0.08 + 0.12 * t);
+      slide(snd.roar.filter.frequency, (300 + 600 * t) * inside);
+      slide(snd.rumble.gain.gain, 0.16 + 0.14 * t);
+      slide(snd.rumble.source.frequency, 38 + 75 * t);
+      slide(snd.whine.gain.gain, 0);
+    } else if (plane.sound === 'airliner') {
+      // Big quiet fans: a soft roar and a lower whine
+      slide(snd.roar.gain.gain, 0.15 + 0.3 * t);
+      slide(snd.roar.filter.frequency, (200 + 900 * t) * inside);
+      slide(snd.rumble.gain.gain, 0.05 + 0.06 * t);
+      slide(snd.rumble.source.frequency, 45 + 40 * t);
+      slide(snd.whine.gain.gain, 0.01 + 0.015 * t);
+      slide(snd.whine.source.frequency, 800 + 900 * t);
+    } else {
+      // A fighter jet: loud roar and a high whine
+      slide(snd.roar.gain.gain, 0.22 + 0.4 * t);
+      slide(snd.roar.filter.frequency, (250 + 1500 * t) * inside);
+      slide(snd.rumble.gain.gain, 0.10 + 0.10 * t);
+      slide(snd.rumble.source.frequency, 55 + 70 * t);
+      slide(snd.whine.gain.gain, 0.012 + 0.02 * t);
+      slide(snd.whine.source.frequency, 1700 + 2000 * t);
+    }
     slide(snd.burner.gain.gain, burnerOn() ? 0.7 : 0);
     slide(snd.wind.gain.gain, 0.4 * fast * inside);
     slide(snd.wind.filter.frequency, 500 + 1500 * fast);
@@ -903,7 +1247,7 @@ function updateSound(dt) {
     const g = jetParts.group.position;
     const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(jetParts.group.quaternion);
     const aboveGround = g.y - jetGearHeight - Math.max(0, groundHeight(g.x, g.z));
-    const danger = !jet.onGround && (jet.speed < stallSpeed || (aboveGround < 150 && nose.y * jet.speed < -15));
+    const danger = !jet.onGround && (jet.speed < plane.stall || (aboveGround < 150 && nose.y * jet.speed < -15));
     beepTimer -= dt;
     if (danger && beepTimer <= 0) { sfx.beep(); beepTimer = 0.6; }
   } else {
@@ -1003,7 +1347,7 @@ function drawHud() {
   ctx.textAlign = 'center';
   const flash = Math.floor(performance.now() / 300) % 2 === 0;
   const aboveGround = g.position.y - jetGearHeight - Math.max(0, groundHeight(g.position.x, g.position.z));
-  if (!jet.onGround && jet.speed < stallSpeed && flash) {
+  if (!jet.onGround && jet.speed < plane.stall && flash) {
     ctx.fillStyle = 'rgba(255,80,60,0.95)';
     ctx.fillText('STALL - NOSE DOWN!', cx, cy + u * 60);
   } else if (!jet.onGround && aboveGround < 150 && nose.y * jet.speed < -15 && flash) {
@@ -1030,6 +1374,8 @@ function frame(now) {
 
   // Show only the buttons you can use right now
   throttleBox.classList.toggle('hidden', mode !== 'fly');
+  document.getElementById('abZone').style.display = plane.burner ? '' : 'none';
+  if (mode !== 'walk') showPicker(false);
   viewBtn.classList.toggle('hidden', mode !== 'fly');
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   actionBtn.classList.toggle('hidden', !actionReady);
@@ -1054,5 +1400,7 @@ window.addEventListener('resize', function () {
   sizeHud();
 });
 
+showPreview();
+markChosen();
 camera.position.set(-13 + Math.sin(me.heading) * 7, runwayHeight + 3.2, 767 + Math.cos(me.heading) * 7);
 requestAnimationFrame(frame);

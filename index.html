@@ -44,6 +44,15 @@
             color: white; font-size: 20px; font-weight: bold; text-shadow: 0 2px 4px rgba(0,0,0,0.8); pointer-events: none; }
     #message { position: fixed; left: 0; right: 0; top: 38%; text-align: center; color: white; font-size: 44px;
                font-weight: bold; text-shadow: 0 3px 8px rgba(0,0,0,0.8); pointer-events: none; }
+    #picker { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom));
+              display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 360px); }
+    .planeCard { pointer-events: auto; touch-action: none; width: 130px; padding: 10px 8px; border-radius: 16px;
+                 border: 3px solid rgba(255,255,255,0.6); background: rgba(20,40,80,0.8); color: white;
+                 display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 15px; }
+    .planeCard small { font-size: 12px; opacity: 0.85; }
+    .planeIcon { font-size: 40px; }
+    .planeCard.chosen { border-color: #ffd23a; background: rgba(160,110,10,0.85); }
+    @media (max-width: 700px) { #picker { max-width: calc(100% - 32px); bottom: 190px; } .planeCard { width: 44%; } }
     .hidden { display: none; }
   </style>
   <!-- Load three.js, the library that draws 3D worlds -->
@@ -60,9 +69,10 @@
   <button id="jump" class="ctrl btn">Jump</button>
   <button id="view" class="ctrl btn hidden">👁 View</button>
   <button id="vol" class="ctrl btn">🔊</button>
+  <div id="picker" class="hidden"></div>
 
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=10"></script>
+  <script src="game.js?v=11"></script>
 </body>
 </html>
