@@ -36,11 +36,11 @@
     #action { right: calc(24px + env(safe-area-inset-right)); bottom: calc(260px + env(safe-area-inset-bottom)); }
     #jump { right: calc(24px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom));
             width: 110px; height: 110px; border-radius: 50%; padding: 0; }
-    #fire { right: calc(110px + env(safe-area-inset-right)); bottom: calc(40px + env(safe-area-inset-bottom));
-            width: 100px; height: 100px; border-radius: 50%; padding: 0; background: rgba(160,40,20,0.8); }
+    #bomb { right: calc(110px + env(safe-area-inset-right)); bottom: calc(40px + env(safe-area-inset-bottom));
+            width: 100px; height: 100px; border-radius: 50%; padding: 0; font-size: 18px; background: rgba(160,40,20,0.8); }
     #missile { right: calc(120px + env(safe-area-inset-right)); bottom: calc(150px + env(safe-area-inset-bottom));
                width: 80px; height: 80px; border-radius: 50%; padding: 0; font-size: 30px; background: rgba(30,90,60,0.85); }
-    #fire:active { background: rgba(230,70,30,0.95); }
+    #bomb:active { background: rgba(230,70,30,0.95); }
     #vol { left: calc(16px + env(safe-area-inset-left)); top: calc(16px + env(safe-area-inset-top));
            font-size: 24px; padding: 8px 14px; }
     #view { right: calc(16px + env(safe-area-inset-right)); top: calc(16px + env(safe-area-inset-top));
@@ -75,7 +75,7 @@
   <div id="throttle" class="ctrl hidden"><div id="throttleFill"></div><div id="abZone">BURNER</div><div id="throttleLabel">0%</div></div>
   <button id="action" class="ctrl btn hidden">Get in ✈️</button>
   <button id="jump" class="ctrl btn">Jump</button>
-  <button id="fire" class="ctrl btn hidden">💥 Fire</button>
+  <button id="bomb" class="ctrl btn hidden">💣 Bomb</button>
   <button id="missile" class="ctrl btn hidden">🚀</button>
   <button id="view" class="ctrl btn hidden">👁 View</button>
   <button id="vol" class="ctrl btn">🔊</button>
@@ -83,6 +83,6 @@
 
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=18"></script>
+  <script src="game.js?v=19"></script>
 </body>
 </html>

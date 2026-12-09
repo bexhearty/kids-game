@@ -768,8 +768,8 @@ window.addEventListener('keydown', function (e) {
   if (!keys[e.code]) {                        // Only when first pressed, not while held down
     if (e.code === 'Enter' || e.code === 'KeyE') pressAction();
     if (e.code === 'KeyC') toggleView();
-    if (e.code === 'Space') { jump(); fire(); }   // Space jumps when walking, and fires when flying
-    if (e.code === 'KeyF') fire();
+    if (e.code === 'Space') { jump(); dropBomb(); }   // Space jumps when walking, and drops a bomb when flying
+    if (e.code === 'KeyF') dropBomb();
     if (e.code === 'KeyM') fireMissile();
   }
   keys[e.code] = true;
@@ -822,8 +822,8 @@ const actionBtn = document.getElementById('action'), jumpBtn = document.getEleme
 actionBtn.addEventListener('pointerdown', function (e) { pressAction(); e.preventDefault(); });
 jumpBtn.addEventListener('pointerdown', function (e) { jump(); e.preventDefault(); });
 viewBtn.addEventListener('pointerdown', function (e) { toggleView(); e.preventDefault(); });
-const fireBtn = document.getElementById('fire');
-fireBtn.addEventListener('pointerdown', function (e) { fire(); e.preventDefault(); });
+const bombBtn = document.getElementById('bomb');
+bombBtn.addEventListener('pointerdown', function (e) { dropBomb(); e.preventDefault(); });
 const missileBtn = document.getElementById('missile');
 missileBtn.addEventListener('pointerdown', function (e) { fireMissile(); e.preventDefault(); });
 
@@ -903,47 +903,69 @@ function jump() {
   if (mode === 'walk' && me.onFloor) { me.vy = 6; me.onFloor = false; sfx.jump(); }
 }
 
-// ---- Cannonballs! Fire them from the plane while flying ----
-const ballSpeed = 140;       // How fast a cannonball leaves the plane (meters per second, on top of the plane's own speed)
-const ballGravity = 25;      // How fast a cannonball drops
-const fireDelay = 0.25;      // Seconds you must wait between shots
-const balls = [];
-const ballShape = new THREE.SphereGeometry(0.5, 10, 8);
-const ballColor = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.5, metalness: 0.6 });
-let fireWait = 0;
+// ---- Bombs! Drop them from the plane while flying. They fall down and go BOOM ----
+const bombGravity = 25;      // How fast a bomb falls
+const bombDelay = 0.5;       // Seconds you must wait between bombs
+const bombBlast = 28;        // Towers this close to where a bomb lands get knocked down (meters)
+const bombs = [];
+const bombShape = new THREE.SphereGeometry(0.6, 12, 8);
+const bombColor = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.5, metalness: 0.6 });
+const bombFinShape = new THREE.BoxGeometry(0.9, 0.08, 0.5);
+let bombWait = 0;
 
-function fire() {
-  if (mode !== 'fly' || fireWait > 0) return;
-  fireWait = fireDelay;
-  const g = jetParts.group;
-  const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion);
-  const ball = new THREE.Mesh(ballShape, ballColor);
-  ball.position.copy(g.position).addScaledVector(nose, plane.length * 0.5 + 2);
-  scene.add(ball);
-  balls.push({ mesh: ball, vel: nose.multiplyScalar(ballSpeed + jet.speed), age: 0 });
-  sfx.shoot();
+function buildBomb() {
+  const b = new THREE.Group();
+  const body = new THREE.Mesh(bombShape, bombColor);
+  body.scale.set(1, 1, 2.2);                                    // Long, like a bomb
+  b.add(body);
+  [0, Math.PI / 2].forEach(function (a) {                       // Two tail fins (they make a cross)
+    const fin = new THREE.Mesh(bombFinShape, bombColor);
+    fin.position.z = 1.4;
+    fin.rotation.z = a;
+    b.add(fin);
+  });
+  return b;
 }
 
-function updateBalls(dt) {
-  fireWait -= dt;
-  for (let i = balls.length - 1; i >= 0; i--) {
-    const b = balls[i], p = b.mesh.position;
-    b.vel.y -= ballGravity * dt;
+function dropBomb() {
+  if (mode !== 'fly' || bombWait > 0) return;
+  if (jet.onGround) { showMessage('Take off first! ✈️', 1.5); return; }
+  bombWait = bombDelay;
+  const g = jetParts.group;
+  const bomb = buildBomb();
+  const under = new THREE.Vector3(0, -plane.wheels * 0.6, 0).applyQuaternion(g.quaternion);   // Just under the plane
+  bomb.position.copy(g.position).add(under);
+  bomb.quaternion.copy(g.quaternion);
+  scene.add(bomb);
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion).multiplyScalar(jet.speed);  // It keeps going forward, like the plane
+  bombs.push({ mesh: bomb, vel: forward, age: 0 });
+  sfx.drop();
+}
+
+function updateBombs(dt) {
+  bombWait -= dt;
+  for (let i = bombs.length - 1; i >= 0; i--) {
+    const b = bombs[i], p = b.mesh.position;
+    b.vel.y -= bombGravity * dt;
     const ox = p.x, oy = p.y, oz = p.z;
     p.addScaledVector(b.vel, dt);
     b.age += dt;
+    b.mesh.lookAt(p.x + b.vel.x, p.y + b.vel.y, p.z + b.vel.z);   // The nose tips down as it falls
     const hitThing = hitTarget(ox, oy, oz, p.x, p.y, p.z);
-    if (hitThing) { knockDown(hitThing); scene.remove(b.mesh); balls.splice(i, 1); continue; }
     const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
-    if (hitGround || b.age > 8) {            // It landed (or flew too far): take it away
-      if (hitGround) explode(p.x, p.z, false);
+    if (hitThing || hitGround) {
+      explode(p.x, p.z, true);
+      blastTargets(p.x, p.z, bombBlast);                          // Knock down every tower close by
       scene.remove(b.mesh);
-      balls.splice(i, 1);
+      bombs.splice(i, 1);
+    } else if (b.age > 20) {                                      // Fell for too long: take it away
+      scene.remove(b.mesh);
+      bombs.splice(i, 1);
     }
   }
 }
 
-// ---- Missiles! Faster than cannonballs, and they fly straight ----
+// ---- Missiles! They are fast, and they fly straight ----
 const missileSpeed = 260;    // How fast a missile leaves the plane (meters per second, on top of the plane's own speed)
 const missileDelay = 1;      // Seconds you must wait between missiles
 const missiles = [];
@@ -1113,6 +1135,13 @@ function knockDown(t) {
   showScore();
   if (targetsHit >= targetCount) { showMessage('You hit them all! 🎉', 4); targetResetTimer = 6; }
   else showMessage('🎯 Hit!', 1);
+}
+
+// Knock down every tower within "radius" meters of a boom.
+function blastTargets(x, z, radius) {
+  targets.forEach(function (t) {
+    if (t.alive && Math.hypot(t.x - x, t.z - z) < radius) knockDown(t);
+  });
 }
 
 function updateTargets(dt) {
@@ -1504,7 +1533,7 @@ const sfx = {
   jump: function () { blip({ tone: 'sine', from: 260, to: 620, volume: 0.25, time: 0.25 }); },
   clunk: function () { blip({ freq: 300, volume: 0.6, time: 0.15 }); blip({ tone: 'square', from: 120, to: 80, volume: 0.12, time: 0.1 }); },
   land: function () { blip({ filter: 'bandpass', freq: 1800, volume: 0.5, time: 0.25 }); blip({ freq: 200, volume: 0.6, time: 0.3 }); },
-  shoot: function () { blip({ freq: 900, volume: 0.7, time: 0.3 }); blip({ tone: 'sine', from: 180, to: 50, volume: 0.7, time: 0.25 }); },
+  drop: function () { blip({ tone: 'sine', from: 1000, to: 300, volume: 0.25, time: 0.7 }); blip({ freq: 400, volume: 0.3, time: 0.15 }); },   // A falling whistle
   impact: function (loud, splash) {
     if (splash) { blip({ filter: 'highpass', freq: 700, volume: 0.6 * loud, time: 0.8 }); return; }
     blip({ freq: 500, volume: 0.9 * loud, time: 0.9 });                       // The BOOM
@@ -1693,9 +1722,9 @@ function frame(now) {
   document.getElementById('abZone').style.display = plane.burner ? '' : 'none';
   if (mode !== 'walk') showPicker(false);
   viewBtn.classList.toggle('hidden', mode !== 'fly');
-  fireBtn.classList.toggle('hidden', mode !== 'fly');
+  bombBtn.classList.toggle('hidden', mode !== 'fly');
   missileBtn.classList.toggle('hidden', mode !== 'fly');
-  updateBalls(dt);
+  updateBombs(dt);
   updateMissiles(dt);
   updateBlasts(dt);
   updateTargets(dt);
