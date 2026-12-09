@@ -476,7 +476,7 @@ function paint(color, shiny) {
 // ---- A small propeller plane, with the wing on top (a bit like the planes people learn to fly in) ----
 function buildPropPlane() {
   const group = new THREE.Group();
-  const red = paint(0xd8342c), white = paint(0xf2f2f2), dark = paint(0x222222), yellow = paint(0xffd21f);
+  const red = paint(0xd8342c), white = paint(0xf2f2f2), dark = paint(0x222222);
   group.add(roundBody([[0, -4.0], [0.4, -3.7], [0.62, -2.8], [0.68, -1.0], [0.6, 0.6], [0.35, 2.6], [0.16, 4.2], [0, 4.3]].map(function (p) { return [p[0], -p[1]]; }), white));
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.18, 5.5), red);
   stripe.position.set(0, -0.05, 0.6);
@@ -484,7 +484,7 @@ function buildPropPlane() {
   const windows = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.5, 1.8), new THREE.MeshStandardMaterial({ color: 0x223344, roughness: 0.1, metalness: 0.6 }));
   windows.position.set(0, 0.32, -1.3);
   group.add(windows);
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(11, 0.16, 1.5), yellow);   // wing on top
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(11, 0.16, 1.5), red);   // wing on top
   wing.position.set(0, 0.75, -1.0);
   group.add(wing);
   [-1, 1].forEach(function (side) {                                        // wing struts
