@@ -929,8 +929,11 @@ function updateBalls(dt) {
   for (let i = balls.length - 1; i >= 0; i--) {
     const b = balls[i], p = b.mesh.position;
     b.vel.y -= ballGravity * dt;
+    const ox = p.x, oy = p.y, oz = p.z;
     p.addScaledVector(b.vel, dt);
     b.age += dt;
+    const hitThing = hitTarget(ox, oy, oz, p.x, p.y, p.z);
+    if (hitThing) { knockDown(hitThing); scene.remove(b.mesh); balls.splice(i, 1); continue; }
     const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
     if (hitGround || b.age > 8) {            // It landed (or flew too far): take it away
       if (hitGround) explode(p.x, p.z, false);
@@ -980,8 +983,11 @@ function updateMissiles(dt) {
   missileWait -= dt;
   for (let i = missiles.length - 1; i >= 0; i--) {
     const b = missiles[i], p = b.mesh.position;
+    const ox = p.x, oy = p.y, oz = p.z;
     p.addScaledVector(b.vel, dt);
     b.age += dt;
+    const hitThing = hitTarget(ox, oy, oz, p.x, p.y, p.z);
+    if (hitThing) { knockDown(hitThing); scene.remove(b.mesh); missiles.splice(i, 1); continue; }
     const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
     if (hitGround || b.age > 8) {            // It landed (or flew too far): take it away
       if (hitGround) explode(p.x, p.z, true);
@@ -1033,6 +1039,89 @@ function updateBlasts(dt) {
     }
   }
 }
+
+// ---- Targets! Red and white towers on the island. Shoot them all! ----
+const targetCount = 12;
+const targets = [];
+let targetsHit = 0;
+let targetResetTimer = 0;
+const scoreBox = document.getElementById('score');
+const targetRed = new THREE.MeshLambertMaterial({ color: 0xd8342c });
+const targetWhite = new THREE.MeshLambertMaterial({ color: 0xf4f4f4 });
+const targetYellow = new THREE.MeshLambertMaterial({ color: 0xffd21f });
+const ringShape = new THREE.CylinderGeometry(6, 6, 3, 16);
+const targetRadius = 8, targetHeight = 20;   // How big the "hit zone" of a target is (meters)
+
+function showScore() { scoreBox.textContent = '🎯 ' + targetsHit + ' / ' + targetCount; }
+
+function buildTarget(x, z) {
+  const g = new THREE.Group();
+  for (let k = 0; k < 5; k++) {                                   // Five rings stacked up: red, white, red, white, red
+    const ring = new THREE.Mesh(ringShape, k % 2 ? targetWhite : targetRed);
+    ring.position.y = 1.5 + k * 3;
+    g.add(ring);
+  }
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 6, 6), targetWhite);
+  pole.position.y = 18;
+  g.add(pole);
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(4, 2.4, 0.15), targetYellow);
+  flag.position.set(2, 19.5, 0);
+  g.add(flag);
+  const ground = groundHeight(x, z);
+  g.position.set(x, ground, z);
+  scene.add(g);
+  return { group: g, x: x, z: z, ground: ground, alive: true };
+}
+
+// Put the targets on the land, away from the runway and the steep mountains.
+function placeTargets() {
+  targets.forEach(function (t) { if (t.alive) scene.remove(t.group); });
+  targets.length = 0;
+  targetsHit = 0;
+  let s = 777;                                                    // Our own number maker, so the island stays the same
+  function rnd() { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }
+  for (let tries = 0; tries < 2000 && targets.length < targetCount; tries++) {
+    const angle = rnd() * Math.PI * 2, dist = 500 + rnd() * 1000;
+    const x = Math.cos(angle) * dist, z = Math.sin(angle) * dist;
+    const ground = groundHeight(x, z);
+    if (Math.abs(x) < 400 && Math.abs(z) < 1150) continue;        // Not near the runway
+    if (ground < 4 || ground > 80) continue;                      // Only flat-ish land
+    if (targets.some(function (t) { return Math.hypot(t.x - x, t.z - z) < 150; })) continue;  // Spread them out
+    targets.push(buildTarget(x, z));
+  }
+  showScore();
+}
+
+// Did a shot hit a target on its way from the old spot to the new one?
+function hitTarget(x0, y0, z0, x1, y1, z1) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 4));   // Check every few meters, so fast shots can't skip through
+  for (let k = 1; k <= steps; k++) {
+    const f = k / steps, x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f, z = z0 + (z1 - z0) * f;
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      if (t.alive && Math.hypot(x - t.x, z - t.z) < targetRadius && y > t.ground - 1 && y < t.ground + targetHeight) return t;
+    }
+  }
+  return null;
+}
+
+function knockDown(t) {
+  t.alive = false;
+  scene.remove(t.group);
+  explode(t.x, t.z, true);          // A big boom
+  targetsHit++;
+  showScore();
+  if (targetsHit >= targetCount) { showMessage('You hit them all! 🎉', 4); targetResetTimer = 6; }
+  else showMessage('🎯 Hit!', 1);
+}
+
+function updateTargets(dt) {
+  if (targetResetTimer > 0) {
+    targetResetTimer -= dt;
+    if (targetResetTimer <= 0) { placeTargets(); showMessage('New targets! 🎯', 2); }
+  }
+}
+placeTargets();
 
 function toggleView() {
   if (mode === 'fly') jet.view = jet.view === 'cockpit' ? 'chase' : 'cockpit';
@@ -1609,6 +1698,7 @@ function frame(now) {
   updateBalls(dt);
   updateMissiles(dt);
   updateBlasts(dt);
+  updateTargets(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   actionBtn.classList.toggle('hidden', !actionReady);
   actionBtn.textContent = actionReady === 'in' ? 'Get in ✈️' : 'Get out 🚶';

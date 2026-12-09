@@ -45,6 +45,8 @@
            font-size: 24px; padding: 8px 14px; }
     #view { right: calc(16px + env(safe-area-inset-right)); top: calc(16px + env(safe-area-inset-top));
             font-size: 18px; padding: 10px 16px; }
+    #score { position: fixed; left: calc(16px + env(safe-area-inset-left)); top: calc(76px + env(safe-area-inset-top));
+             color: white; font-size: 22px; font-weight: bold; text-shadow: 0 2px 4px rgba(0,0,0,0.8); pointer-events: none; }
     #hint { position: fixed; left: 0; right: 0; top: calc(14px + env(safe-area-inset-top)); text-align: center;
             color: white; font-size: 20px; font-weight: bold; text-shadow: 0 2px 4px rgba(0,0,0,0.8); pointer-events: none; }
     #message { position: fixed; left: 0; right: 0; top: 38%; text-align: center; color: white; font-size: 44px;
@@ -66,6 +68,7 @@
 <body>
   <canvas id="hud"></canvas>
   <div id="hint"></div>
+  <div id="score"></div>
   <div id="message"></div>
 
   <div id="joy" class="ctrl"><div id="knob"></div></div>
@@ -80,6 +83,6 @@
 
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=17"></script>
+  <script src="game.js?v=18"></script>
 </body>
 </html>
