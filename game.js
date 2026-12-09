@@ -517,49 +517,6 @@ function buildPropPlane() {
   return { group: group, gear: gear, prop: prop, canopy: windows };
 }
 
-// ---- A big passenger airliner (white with a blue stripe) ----
-function buildAirliner() {
-  const group = new THREE.Group();
-  const white = paint(0xf3f3f3, true), blue = paint(0x1f4fa0), grey = paint(0xb8bec4), dark = paint(0x2a2a2a);
-  group.add(roundBody([[0, -19.5], [0.9, -19], [1.6, -17.8], [2.0, -15.5], [2.05, 10], [1.6, 15], [0.7, 19], [0.2, 19.6]].map(function (p) { return [p[0], -p[1]]; }), white, 20));
-  [-1, 1].forEach(function (side) {
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 28), blue);   // blue stripe
-    stripe.position.set(side * 2.03, -0.1, -1);
-    group.add(stripe);
-    const windowsRow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 27), dark); // passenger windows
-    windowsRow.position.set(side * 2.0, 0.55, -1.5);
-    group.add(windowsRow);
-  });
-  const cockpitWindows = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 1.2), dark);
-  cockpitWindows.position.set(0, 0.95, -17.6);
-  cockpitWindows.rotation.x = 0.4;
-  group.add(cockpitWindows);
-  // Swept-back wings, low down
-  // (Going around the outline: wing front at the body, wingtip, wing back at the body.)
-  const wings = flatPart(mirrorOutline([[0, -4], [-17, 9.3], [-17, 11], [0, 4]]), 0.45, grey);
-  wings.position.y = -1.4;
-  group.add(wings);
-  // Two big engines under the wings
-  [-1, 1].forEach(function (side) {
-    const engine = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.0, 4.2, 18, 1, true), white);
-    engine.rotation.x = Math.PI / 2;
-    engine.position.set(side * 6.5, -2.3, -2.2);
-    group.add(engine);
-    const fan = new THREE.Mesh(new THREE.CircleGeometry(1.05, 18), dark);
-    fan.position.set(side * 6.5, -2.3, -4.25);
-    fan.rotation.y = Math.PI;
-    group.add(fan);
-  });
-  // Tail: tall blue fin and small tail wings
-  group.add(finPart([[-12, 1.2], [-19.5, 1.2], [-20.5, 9.5], [-17.5, 9.5]].map(function (p) { return [p[0], p[1]]; }), 0.4, blue));
-  const stabs = flatPart(mirrorOutline([[0, 14.5], [-7, 19], [-7, 20.5], [0, 19]]), 0.3, grey);
-  stabs.position.y = 0.6;
-  group.add(stabs);
-  const gear = addWheels(group, [[0, -15], [-3.2, 1.5], [3.2, 1.5], [-2.2, 1.5], [2.2, 1.5]], 4.0, 1.8);
-  addCockpit(group, new THREE.Vector3(0, 0.9, -16.6), 1.6);
-  return { group: group, gear: gear, canopy: cockpitWindows };
-}
-
 // ---- An F-18 Hornet: a navy fighter with two engines and two tail fins that lean outward ----
 function buildF18() {
   const group = new THREE.Group();
@@ -680,6 +637,74 @@ function buildC17() {
   return { group: group, gear: gear, canopy: windows };
 }
 
+// ---- An Abrams tank: a heavy green tank with a round turret and a long gun. You DRIVE it on the ground. ----
+function buildTank() {
+  const group = new THREE.Group();
+  const green = paint(0x5b6b3c), darkGreen = paint(0x3d4a29), metal = paint(0x4a4f52), black = paint(0x1c1c1c), grey = paint(0x6d7378);
+  // The hull (the big body): a side outline that is pulled out wide. The front slopes up and back.
+  group.add(finPart([[-3.8, -0.3], [3.2, -0.3], [3.9, 0.2], [2.4, 0.85], [-3.8, 0.85]], 3.0, green));
+  // The two tracks (the belts it drives on), with round ends and wheels
+  [-1, 1].forEach(function (side) {
+    const track = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 7.6), black);
+    track.position.set(side * 1.7, -0.5, 0);
+    group.add(track);
+    [-3.8, 3.8].forEach(function (z) {
+      const end = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.9, 14), black);
+      end.rotation.z = Math.PI / 2;
+      end.position.set(side * 1.7, -0.5, z);
+      group.add(end);
+    });
+    for (let k = 0; k < 6; k++) {                                             // six road wheels
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.12, 12), grey);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(side * 2.18, -0.55, -3.0 + k * 1.2);
+      group.add(wheel);
+    }
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.7, 6.6), darkGreen);   // side armor
+    skirt.position.set(side * 2.1, -0.1, 0.3);
+    group.add(skirt);
+  });
+  // The engine grille at the back
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.06, 1.7), black);
+  grille.position.set(0, 0.88, 2.4);
+  group.add(grille);
+  // The turret (the round part that holds the gun)
+  const turret = finPart([[-2.4, 0.85], [2.4, 0.85], [2.8, 1.15], [2.0, 1.75], [-1.6, 1.8], [-2.6, 1.4]], 2.7, green);
+  turret.position.z = 0.3;
+  group.add(turret);
+  const mantlet = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.75, 0.5), darkGreen);       // where the gun comes out
+  mantlet.position.set(0, 1.35, -2.7);
+  group.add(mantlet);
+  // The long gun
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 5.0, 12), metal);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 1.35, -5.0);
+  group.add(barrel);
+  const extractor = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.8, 10), metal);
+  extractor.rotation.x = Math.PI / 2;
+  extractor.position.set(0, 1.35, -5.8);
+  group.add(extractor);
+  // Hatches, a little machine gun, and an antenna
+  [[0.7, 0.8], [-0.7, 1.0]].forEach(function (h) {
+    const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.18, 12), darkGreen);
+    hatch.position.set(h[0], 1.85, h[1]);
+    group.add(hatch);
+  });
+  const mg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1.0), black);
+  mg.position.set(0.7, 2.05, 0.4);
+  group.add(mg);
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.6, 6), black);
+  antenna.position.set(-1.1, 3.0, 1.9);
+  group.add(antenna);
+  // Headlights
+  [-1, 1].forEach(function (side) {
+    const light = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.1), new THREE.MeshBasicMaterial({ color: 0xfff2a0 }));
+    light.position.set(side * 1.2, 0.3, -3.85);
+    group.add(light);
+  });
+  return { group: group, gear: new THREE.Group(), canopy: turret };
+}
+
 // ---- All the planes you can choose in the hangar, and how each one flies ----
 // thrust = engine power, burner = extra afterburner power (0 = none), drag = how much the air slows it,
 // takeoff / stall = speeds in meters per second, pitch / roll / turn = how quickly it moves,
@@ -698,12 +723,6 @@ const PLANES = {
     pitch: 0.9, roll: 1.6, turn: 0.8, wheels: 1.25, eye: [0, 0.42, -1.25], chase: [0, 3.2, 14],
     length: 9, reach: 9, bump: 3, sound: 'prop'
   },
-  airliner: {
-    name: 'Airliner', icon: '🛫', about: 'Huge! Needs lots of runway',
-    build: buildAirliner, thrust: 4.5, burner: 0, drag: 0.00007, takeoff: 75, stall: 62,
-    pitch: 0.45, roll: 0.7, turn: 0.4, wheels: 4.0, eye: [0, 0.9, -16.6], chase: [0, 12, 75],
-    length: 40, reach: 24, bump: 7, sound: 'airliner'
-  },
   f18: {
     name: 'F-18 Hornet', icon: '🦅', about: 'Quick and strong',
     build: buildF18, thrust: 8.5, burner: 5, drag: 0.000145, takeoff: 62, stall: 52,
@@ -715,9 +734,16 @@ const PLANES = {
     build: buildC17, thrust: 5, burner: 0, drag: 0.00009, takeoff: 70, stall: 58,
     pitch: 0.5, roll: 0.8, turn: 0.45, wheels: 4.2, eye: [0, 1.6, -16.8], chase: [0, 12, 72],
     length: 42, reach: 24, bump: 7, sound: 'airliner'
+  },
+  tank: {
+    name: 'Abrams Tank', icon: '🪖', about: 'Drive it on the ground!',
+    vehicle: true, build: buildTank, wheels: 1.0, eye: [0, 2, 0], chase: [0, 6, 15],
+    maxSpeed: 13, reverseSpeed: 6, turn: 0.9,     // How fast it drives (meters per second), and how fast it turns
+    length: 11, reach: 9, bump: 5, sound: 'tank'
   }
 };
 
+let tankPitch = 0, tankRoll = 0;        // How much the tank is tilted by hills
 let planeType = 'f16';
 try { const saved = localStorage.getItem('jetIslandPlane'); if (saved && PLANES[saved]) planeType = saved; } catch (e) {}
 let plane = PLANES[planeType];
@@ -749,6 +775,14 @@ const jet = {
 
 // Park the jet at the south end of the runway, pointing north.
 function parkJet() {
+  if (plane.vehicle) {                  // A tank waits on the parking area beside the hangar, not on the runway
+    jet.speed = 0; jet.throttle = 0; jet.onGround = true; jet.heading = 0; jet.groundPitch = 0;
+    tankPitch = 0; tankRoll = 0;
+    jetParts.group.position.set(-60, runwayHeight + jetGearHeight, 540);
+    jetParts.group.quaternion.setFromEuler(new THREE.Euler(0, 0, 0, 'YXZ'));
+    jetParts.group.visible = true;
+    return;
+  }
   jet.speed = 0;
   jet.throttle = 0;
   jet.onGround = true;
@@ -768,8 +802,8 @@ window.addEventListener('keydown', function (e) {
   if (!keys[e.code]) {                        // Only when first pressed, not while held down
     if (e.code === 'Enter' || e.code === 'KeyE') pressAction();
     if (e.code === 'KeyC') toggleView();
-    if (e.code === 'Space') { jump(); dropBomb(); }   // Space jumps when walking, and drops a bomb when flying
-    if (e.code === 'KeyF') dropBomb();
+    if (e.code === 'Space') { jump(); dropBomb(); fireShell(); }   // Space jumps when walking, drops a bomb when flying, and fires the tank gun when driving
+    if (e.code === 'KeyF') { dropBomb(); fireShell(); }
     if (e.code === 'KeyM') fireMissile();
   }
   keys[e.code] = true;
@@ -823,7 +857,7 @@ actionBtn.addEventListener('pointerdown', function (e) { pressAction(); e.preven
 jumpBtn.addEventListener('pointerdown', function (e) { jump(); e.preventDefault(); });
 viewBtn.addEventListener('pointerdown', function (e) { toggleView(); e.preventDefault(); });
 const bombBtn = document.getElementById('bomb');
-bombBtn.addEventListener('pointerdown', function (e) { dropBomb(); e.preventDefault(); });
+bombBtn.addEventListener('pointerdown', function (e) { dropBomb(); fireShell(); e.preventDefault(); });
 const gunBtn = document.getElementById('gun');          // Hold it down to keep shooting
 gunBtn.addEventListener('pointerdown', function (e) { gunHeld = true; e.preventDefault(); });
 ['pointerup', 'pointercancel'].forEach(function (ev) { window.addEventListener(ev, function () { gunHeld = false; }); });
@@ -879,15 +913,15 @@ function showPicker(on) { pickerBox.classList.toggle('hidden', !on); }
 // ===================================================================================
 // 7. WALKING, GETTING IN AND OUT
 // ===================================================================================
-let mode = 'walk';      // 'walk', 'fly' or 'crashed'
+let mode = 'walk';      // 'walk', 'fly', 'drive' (in the tank) or 'crashed'
 let actionReady = null; // What the big button does right now: 'in', 'out' or null
 
 function pressAction() {
   if (actionReady === 'in') {
-    mode = 'fly';
+    mode = plane.vehicle ? 'drive' : 'fly';
     person.group.visible = false;
     jet.view = 'cockpit';
-    showMessage('You are the pilot! ✈️', 2);
+    showMessage(plane.vehicle ? 'You are driving the tank! 🪖' : 'You are the pilot! ✈️', 2);
     sfx.clunk();
   } else if (actionReady === 'out') {
     // Climb out on the left side of the jet
@@ -1218,6 +1252,60 @@ function updateBullets(dt) {
   }
 }
 
+// ---- The tank gun! Big shells that arc through the air and go BOOM ----
+const shellSpeed = 200;      // How fast a shell leaves the gun (meters per second)
+const shellGravity = 8;      // How fast a shell drops
+const shellElevation = 0.04; // The gun points up a tiny bit, so shells fly a long way
+const shellDelay = 1.0;      // Seconds you must wait between shots
+const shellBlast = 14;       // Towers this close to where a shell lands get knocked down (meters)
+const shells = [];
+let shellWait = 0;
+
+function fireShell() {
+  if (mode !== 'drive' || shellWait > 0) return;
+  shellWait = shellDelay;
+  const g = jetParts.group;
+  g.updateMatrixWorld();
+  const dir = new THREE.Vector3(0, Math.sin(shellElevation), -Math.cos(shellElevation)).applyQuaternion(g.quaternion);
+  const muzzle = new THREE.Vector3(0, 1.4, -7.6).applyMatrix4(g.matrixWorld);          // The end of the gun
+  const shell = new THREE.Mesh(bombShape, bombColor);
+  shell.scale.set(0.6, 0.6, 1.6);
+  shell.position.copy(muzzle);
+  shell.lookAt(muzzle.clone().add(dir));
+  scene.add(shell);
+  shells.push({ mesh: shell, vel: dir.clone().multiplyScalar(shellSpeed), age: 0 });
+  // A flash of fire at the end of the gun
+  const flash = new THREE.Mesh(blastShape, new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0.9 }));
+  flash.position.copy(muzzle);
+  flash.scale.setScalar(0.4);
+  scene.add(flash);
+  blasts.push({ mesh: flash, grow: 10, rise: 0, life: 0.2, age: 0, start: 0.9 });
+  sfx.cannon();
+}
+
+function updateShells(dt) {
+  shellWait -= dt;
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const b = shells[i], p = b.mesh.position;
+    b.vel.y -= shellGravity * dt;
+    const ox = p.x, oy = p.y, oz = p.z;
+    p.addScaledVector(b.vel, dt);
+    b.age += dt;
+    b.mesh.lookAt(p.x + b.vel.x, p.y + b.vel.y, p.z + b.vel.z);
+    const hitThing = hitTarget(ox, oy, oz, p.x, p.y, p.z);
+    const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
+    if (hitThing || hitGround) {
+      explode(p.x, p.z, true);
+      blastTargets(p.x, p.z, shellBlast);
+      scene.remove(b.mesh);
+      shells.splice(i, 1);
+    } else if (b.age > 8) {                     // Flew too far: take it away
+      scene.remove(b.mesh);
+      shells.splice(i, 1);
+    }
+  }
+}
+
 function toggleView() {
   if (mode === 'fly') jet.view = jet.view === 'cockpit' ? 'chase' : 'cockpit';
 }
@@ -1281,9 +1369,9 @@ function updateWalking(dt) {
   actionReady = nearJet ? 'in' : null;
   const inside = inHangar(p.x, p.z);
   showPicker(inside);
-  if (inside) hint.textContent = 'Choose your plane! 🛠️';
+  if (inside) hint.textContent = 'Choose your plane or tank! 🛠️';
   else if (nearJet) hint.textContent = '';
-  else hint.textContent = 'Walk to your plane ✈️  or into the hangar 🛠️ to change it';
+  else hint.textContent = 'Walk to your plane ✈️ or tank 🪖  or into the hangar 🛠️ to change it';
 
   // Inside the hangar, the plane you picked spins slowly on the yellow spot
   if (preview) preview.rotation.y += dt * 0.5;
@@ -1449,6 +1537,67 @@ function updateFlying(dt) {
 }
 
 // ===================================================================================
+// 8b. DRIVING THE TANK
+// ===================================================================================
+const tankAccel = 8;   // How quickly the tank speeds up (meters per second, every second)
+
+function updateDriving(dt) {
+  const g = jetParts.group, p = g.position;
+
+  // Which way do you want to go? (keyboard or joystick)
+  let forward = 0, turn = 0;
+  if (keys.ArrowUp || keys.KeyW) forward += 1;
+  if (keys.ArrowDown || keys.KeyS) forward -= 1;
+  if (keys.ArrowLeft || keys.KeyA) turn += 1;
+  if (keys.ArrowRight || keys.KeyD) turn -= 1;
+  forward -= joy.y;
+  turn -= joy.x;
+  forward = Math.max(-1, Math.min(1, forward));
+  turn = Math.max(-1, Math.min(1, turn));
+
+  // Speed up or slow down smoothly. A tank is heavy!
+  const wanted = forward > 0 ? forward * plane.maxSpeed : forward * plane.reverseSpeed;
+  const change = Math.max(-tankAccel * dt, Math.min(tankAccel * dt, wanted - jet.speed));
+  jet.speed += change;
+  jet.heading += turn * plane.turn * dt;                 // A tank can even turn while standing still
+
+  // Where would we be next? Stop at the sea, steep hills, the hangar and towers.
+  const nx = p.x - Math.sin(jet.heading) * jet.speed * dt;
+  const nz = p.z - Math.cos(jet.heading) * jet.speed * dt;
+  const step = Math.hypot(nx - p.x, nz - p.z);
+  const here = groundHeight(p.x, p.z), there = groundHeight(nx, nz);
+  let blocked = there < 0.6;                                              // The sea
+  if (step > 0.001 && Math.abs(there - here) > 0.75 * step) blocked = true;  // Too steep
+  if (inHangar(nx, nz) || hangarBlocks(p.x, p.z, nx, nz)) blocked = true;
+  for (let i = 0; i < targets.length; i++) {
+    if (targets[i].alive && Math.hypot(nx - targets[i].x, nz - targets[i].z) < 8) blocked = true;
+  }
+  if (blocked) jet.speed = 0;
+  else { p.x = nx; p.z = nz; }
+
+  // Sit on the ground and tilt with the hills
+  const fx = -Math.sin(jet.heading), fz = -Math.cos(jet.heading);        // The way it points
+  const rx = Math.cos(jet.heading), rz = -Math.sin(jet.heading);         // To its right
+  const hFront = groundHeight(p.x + fx * 3.5, p.z + fz * 3.5), hBack = groundHeight(p.x - fx * 3.5, p.z - fz * 3.5);
+  const hRight = groundHeight(p.x + rx * 1.8, p.z + rz * 1.8), hLeft = groundHeight(p.x - rx * 1.8, p.z - rz * 1.8);
+  const ease = 1 - Math.exp(-8 * dt);
+  tankPitch += (Math.atan2(hFront - hBack, 7) - tankPitch) * ease;
+  tankRoll += (Math.atan2(hRight - hLeft, 3.6) - tankRoll) * ease;
+  p.y = (hFront + hBack + hRight + hLeft) / 4 + jetGearHeight;
+  g.quaternion.setFromEuler(new THREE.Euler(tankPitch, jet.heading, tankRoll, 'YXZ'));
+
+  // The camera follows from behind and above
+  const want = new THREE.Vector3(p.x - fx * plane.chase[2], p.y + plane.chase[1], p.z - fz * plane.chase[2]);
+  want.y = Math.max(want.y, groundHeight(want.x, want.z) + 2);
+  camera.position.lerp(want, 1 - Math.exp(-5 * dt));
+  camera.lookAt(p.x + fx * 8, p.y + 1.5, p.z + fz * 8);
+
+  // Can you climb out? Only when the tank has (nearly) stopped.
+  actionReady = Math.abs(jet.speed) < 3 ? 'out' : null;
+  hint.textContent = Math.abs(jet.speed) < 1 ? 'Drive with the joystick 🕹️  Shoot with the 💥 button' : '';
+}
+
+// ===================================================================================
 // 9. CRASHING (and trying again)
 // ===================================================================================
 let crashTime = 0;
@@ -1606,6 +1755,7 @@ const sfx = {
     blip({ tone: 'sine', from: 100, to: 35, volume: 0.8 * loud, time: 0.6 }); // Deep thump
   },
   gun: function () { blip({ filter: 'bandpass', freq: 1800, volume: 0.22, time: 0.06 }); blip({ tone: 'square', from: 220, to: 90, volume: 0.06, time: 0.05 }); },
+  cannon: function () { blip({ freq: 450, volume: 1.0, time: 0.7 }); blip({ tone: 'sine', from: 140, to: 35, volume: 0.9, time: 0.5 }); },
   rocket: function () { blip({ filter: 'bandpass', freq: 1500, volume: 0.6, time: 0.8 }); blip({ tone: 'sawtooth', from: 220, to: 90, volume: 0.35, time: 0.7 }); },
   beep: function () { blip({ tone: 'square', from: 950, volume: 0.08, time: 0.15 }); },
   crash: function (splash) {
@@ -1662,6 +1812,17 @@ function updateSound(dt) {
     const danger = !jet.onGround && (jet.speed < plane.stall || (aboveGround < 150 && nose.y * jet.speed < -15));
     beepTimer -= dt;
     if (danger && beepTimer <= 0) { sfx.beep(); beepTimer = 0.6; }
+  } else if (mode === 'drive') {
+    // The tank engine: a low, rumbly "brrrrr" that gets louder as you go faster
+    const s = Math.min(1, Math.abs(jet.speed) / plane.maxSpeed);
+    slide(snd.roar.gain.gain, 0.05 + 0.1 * s);
+    slide(snd.roar.filter.frequency, 150 + 350 * s);
+    slide(snd.rumble.gain.gain, 0.2 + 0.12 * s);
+    slide(snd.rumble.source.frequency, 26 + 34 * s);
+    slide(snd.whine.gain.gain, 0);
+    slide(snd.burner.gain.gain, 0);
+    slide(snd.wind.gain.gain, 0.02);
+    slide(snd.wind.filter.frequency, 400);
   } else {
     // Walking (or crashed): engine off, just a gentle breeze
     slide(snd.roar.gain.gain, 0);
@@ -1782,6 +1943,7 @@ function frame(now) {
 
   if (mode === 'walk') updateWalking(dt);
   else if (mode === 'fly') updateFlying(dt);
+  else if (mode === 'drive') updateDriving(dt);
   else updateCrash(dt);
 
   // Show only the buttons you can use right now
@@ -1789,17 +1951,19 @@ function frame(now) {
   document.getElementById('abZone').style.display = plane.burner ? '' : 'none';
   if (mode !== 'walk') showPicker(false);
   viewBtn.classList.toggle('hidden', mode !== 'fly');
-  bombBtn.classList.toggle('hidden', mode !== 'fly');
+  bombBtn.classList.toggle('hidden', mode !== 'fly' && mode !== 'drive');
+  bombBtn.textContent = mode === 'drive' ? '💥 Fire' : '💣 Bomb';
   missileBtn.classList.toggle('hidden', mode !== 'fly');
   gunBtn.classList.toggle('hidden', mode !== 'fly');
   updateBombs(dt);
   updateMissiles(dt);
   updateBullets(dt);
+  updateShells(dt);
   updateBlasts(dt);
   updateTargets(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   actionBtn.classList.toggle('hidden', !actionReady);
-  actionBtn.textContent = actionReady === 'in' ? 'Get in ✈️' : 'Get out 🚶';
+  actionBtn.textContent = actionReady === 'in' ? (plane.vehicle ? 'Get in 🪖' : 'Get in ✈️') : 'Get out 🚶';
 
   if (messageTimer > 0) {
     messageTimer -= dt;
