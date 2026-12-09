@@ -603,6 +603,79 @@ function buildStealth() {
   return { group: group, gear: gear, flame: flame, canopy: canopy };
 }
 
+// ---- An F-18 Hornet: a navy fighter with two engines and two tail fins that lean outward ----
+function buildF18() {
+  const group = new THREE.Group();
+  const grey = paint(0x8a949c), darkGrey = paint(0x5c646a), white = paint(0xe8e8e8), black = paint(0x1c1c1c);
+  // The round body (spun from an outline, like the F-16's)
+  const profile = [[0, 8.5], [0.3, 7.5], [0.6, 6.0], [0.85, 4.5], [1.0, 3.0], [1.05, 0], [1.0, -3.0], [0.9, -6.0], [0.8, -8.0]]
+    .map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+  const bodyGeo = new THREE.LatheGeometry(profile, 14);
+  bodyGeo.rotateX(-Math.PI / 2);
+  const body = new THREE.Mesh(bodyGeo, grey);
+  body.scale.set(1.25, 0.75, 1);
+  group.add(body);
+  // The wings: the front edge starts thin near the cockpit and sweeps out to the tips
+  const wings = flatPart(mirrorOutline([[0, -6.0], [1.3, -3.2], [1.9, -1.2], [6.2, 1.6], [6.2, 2.8], [1.6, 4.2], [0, 4.2]]), 0.2, grey);
+  wings.position.y = -0.2;
+  group.add(wings);
+  // The small back wings
+  const stabs = flatPart(mirrorOutline([[0, 5.2], [3.5, 6.6], [3.5, 7.5], [0, 7.5]]), 0.14, grey);
+  stabs.position.y = -0.1;
+  group.add(stabs);
+  // Two tail fins, leaning outward
+  [-1, 1].forEach(function (side) {
+    const fin = finPart([[-3.8, 0], [-7.2, 0], [-7.4, 3.2], [-6.0, 3.2]], 0.12, grey);
+    fin.position.set(side * 1.3, 0.4, 0);
+    fin.rotation.z = -side * 0.4;
+    group.add(fin);
+  });
+  // Two air intakes beside the cockpit
+  [-1, 1].forEach(function (side) {
+    const intake = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 2.6), darkGrey);
+    intake.position.set(side * 1.15, -0.25, -1.6);
+    group.add(intake);
+    const hole = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.55, 0.05), black);
+    hole.position.set(side * 1.15, -0.25, -2.92);
+    group.add(hole);
+  });
+  // Two engine nozzles at the back, with fire coming out of both
+  [-0.6, 0.6].forEach(function (x) {
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 1.1, 14, 1, true), darkGrey);
+    nozzle.rotation.x = Math.PI / 2;
+    nozzle.position.set(x, 0, 8.2);
+    group.add(nozzle);
+  });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
+  const flame = new THREE.Group();     // Turned to point backward, like the other planes' flames
+  [-0.6, 0.6].forEach(function (x) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.38, 3.6, 12, 1, true), flameMat);
+    cone.geometry.translate(0, -1.8, 0);
+    cone.position.x = x;
+    flame.add(cone);
+  });
+  flame.material = flameMat;
+  flame.rotation.x = -Math.PI / 2;
+  flame.position.z = 8.7;
+  group.add(flame);
+  // Missiles on the wingtips
+  [-1, 1].forEach(function (side) {
+    const missile = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 3.0, 8), white);
+    missile.rotation.x = Math.PI / 2;
+    missile.position.set(side * 6.4, -0.05, 0.6);
+    group.add(missile);
+  });
+  // The bubble canopy
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.55, 18, 12),
+    new THREE.MeshStandardMaterial({ color: 0x6b5a2a, roughness: 0.15, metalness: 0.7, transparent: true, opacity: 0.75 }));
+  canopy.scale.set(1.1, 0.85, 2.8);
+  canopy.position.set(0, 0.6, -3.5);
+  group.add(canopy);
+  const gear = addWheels(group, [[0, -5.0], [-1.5, 1.0], [1.5, 1.0]], 1.7, 1);
+  addCockpit(group, new THREE.Vector3(0, 0.95, -3.3));
+  return { group: group, gear: gear, flame: flame, canopy: canopy };
+}
+
 // ---- All the planes you can choose in the hangar, and how each one flies ----
 // thrust = engine power, burner = extra afterburner power (0 = none), drag = how much the air slows it,
 // takeoff / stall = speeds in meters per second, pitch / roll / turn = how quickly it moves,
@@ -626,6 +699,12 @@ const PLANES = {
     build: buildAirliner, thrust: 4.5, burner: 0, drag: 0.00007, takeoff: 75, stall: 62,
     pitch: 0.45, roll: 0.7, turn: 0.4, wheels: 4.0, eye: [0, 0.9, -16.6], chase: [0, 12, 75],
     length: 40, reach: 24, bump: 7, sound: 'airliner'
+  },
+  f18: {
+    name: 'F-18 Hornet', icon: '🦅', about: 'Quick and strong',
+    build: buildF18, thrust: 8.5, burner: 5, drag: 0.000145, takeoff: 62, stall: 52,
+    pitch: 1.1, roll: 2.4, turn: 0.7, wheels: 1.7, eye: [0, 0.95, -3.3], chase: [0, 4.5, 23],
+    length: 17, reach: 12, bump: 3.5, sound: 'jet'
   },
   stealth: {
     name: 'Stealth Jet', icon: '🦇', about: 'The fastest of all',
@@ -1110,7 +1189,7 @@ function updateFlying(dt) {
     const wide = planeType === 'stealth' ? 2.6 : 1;
     jetParts.flame.visible = fire > 0.05;
     jetParts.flame.scale.set((0.6 + fire * 0.3) * wide, 0.2 + fire * (0.9 + Math.random() * 0.3), 0.6 + fire * 0.3);
-    if (planeType === 'f16') jetParts.flame.material.color.setHex(burner ? 0xff8a30 : 0xffc070);
+    if (planeType === 'f16' || planeType === 'f18') jetParts.flame.material.color.setHex(burner ? 0xff8a30 : 0xffc070);
   }
   // Spin the propeller
   if (jetParts.prop) jetParts.prop.rotation.z += (8 + jet.throttle * 50) * dt;
