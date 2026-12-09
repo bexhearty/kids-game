@@ -933,6 +933,7 @@ function updateBalls(dt) {
     b.age += dt;
     const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
     if (hitGround || b.age > 8) {            // It landed (or flew too far): take it away
+      if (hitGround) explode(p.x, p.z, false);
       scene.remove(b.mesh);
       balls.splice(i, 1);
     }
@@ -983,8 +984,52 @@ function updateMissiles(dt) {
     b.age += dt;
     const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
     if (hitGround || b.age > 8) {            // It landed (or flew too far): take it away
+      if (hitGround) explode(p.x, p.z, true);
       scene.remove(b.mesh);
       missiles.splice(i, 1);
+    }
+  }
+}
+
+// ---- Booms! A fireball and puffs of smoke (or a splash in the sea) where a shot lands ----
+const blasts = [];
+const blastShape = new THREE.SphereGeometry(1, 10, 8);
+
+function explode(x, z, big) {
+  const ground = groundHeight(x, z);
+  const splash = ground < 0.3;                       // Landed in the sea?
+  const y = Math.max(0, ground) + 0.5;
+  const size = big ? 2 : 1;                          // Missiles make a bigger boom
+  const bits = [];
+  if (!splash) bits.push({ color: 0xff7a20, grow: 9 * size, rise: 1, life: 0.5, opacity: 0.95, spread: 0 });  // fireball
+  const puffs = big ? 8 : 5;
+  for (let i = 0; i < puffs; i++) {
+    bits.push({ color: splash ? 0xdfefff : 0x444444, grow: (2.5 + Math.random() * 3) * size,
+                rise: 3 + Math.random() * 5, life: 1.6, opacity: 0.7, spread: 2 * size });
+  }
+  bits.forEach(function (b) {
+    const mesh = new THREE.Mesh(blastShape, new THREE.MeshBasicMaterial({ color: b.color, transparent: true, opacity: b.opacity }));
+    mesh.position.set(x + (Math.random() - 0.5) * b.spread, y, z + (Math.random() - 0.5) * b.spread);
+    mesh.scale.setScalar(0.5);
+    scene.add(mesh);
+    blasts.push({ mesh: mesh, grow: b.grow, rise: b.rise, life: b.life, age: 0, start: b.opacity });
+  });
+  // A boom that is quieter when it is far away
+  const dist = Math.hypot(x - camera.position.x, z - camera.position.z);
+  sfx.impact(Math.max(0.15, Math.min(1, 300 / (dist + 100))) * (big ? 1 : 0.7), splash);
+}
+
+function updateBlasts(dt) {
+  for (let i = blasts.length - 1; i >= 0; i--) {
+    const b = blasts[i];
+    b.age += dt;
+    b.mesh.scale.addScalar(b.grow * dt);
+    b.mesh.position.y += b.rise * dt;
+    b.mesh.material.opacity = Math.max(0, b.start * (1 - b.age / b.life));
+    if (b.age >= b.life) {                          // All faded away: clean up
+      scene.remove(b.mesh);
+      b.mesh.material.dispose();
+      blasts.splice(i, 1);
     }
   }
 }
@@ -1371,6 +1416,11 @@ const sfx = {
   clunk: function () { blip({ freq: 300, volume: 0.6, time: 0.15 }); blip({ tone: 'square', from: 120, to: 80, volume: 0.12, time: 0.1 }); },
   land: function () { blip({ filter: 'bandpass', freq: 1800, volume: 0.5, time: 0.25 }); blip({ freq: 200, volume: 0.6, time: 0.3 }); },
   shoot: function () { blip({ freq: 900, volume: 0.7, time: 0.3 }); blip({ tone: 'sine', from: 180, to: 50, volume: 0.7, time: 0.25 }); },
+  impact: function (loud, splash) {
+    if (splash) { blip({ filter: 'highpass', freq: 700, volume: 0.6 * loud, time: 0.8 }); return; }
+    blip({ freq: 500, volume: 0.9 * loud, time: 0.9 });                       // The BOOM
+    blip({ tone: 'sine', from: 100, to: 35, volume: 0.8 * loud, time: 0.6 }); // Deep thump
+  },
   rocket: function () { blip({ filter: 'bandpass', freq: 1500, volume: 0.6, time: 0.8 }); blip({ tone: 'sawtooth', from: 220, to: 90, volume: 0.35, time: 0.7 }); },
   beep: function () { blip({ tone: 'square', from: 950, volume: 0.08, time: 0.15 }); },
   crash: function (splash) {
@@ -1558,6 +1608,7 @@ function frame(now) {
   missileBtn.classList.toggle('hidden', mode !== 'fly');
   updateBalls(dt);
   updateMissiles(dt);
+  updateBlasts(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   actionBtn.classList.toggle('hidden', !actionReady);
   actionBtn.textContent = actionReady === 'in' ? 'Get in ✈️' : 'Get out 🚶';
