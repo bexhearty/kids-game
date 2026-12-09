@@ -560,49 +560,6 @@ function buildAirliner() {
   return { group: group, gear: gear, canopy: cockpitWindows };
 }
 
-// ---- A dark stealth flying-wing jet ----
-function buildStealth() {
-  const group = new THREE.Group();
-  const dark = paint(0x3a3d42), darker = paint(0x26282c);
-  // The whole plane is one big pointy wing, with a zig-zag back edge
-  const wing = flatPart(mirrorOutline([[0, -9.5], [9.5, 3.5], [7.5, 5.0], [5.0, 3.0], [2.5, 5.0], [0, 3.2]]), 0.35, dark);
-  wing.position.y = -0.2;
-  group.add(wing);
-  // A smooth hump in the middle, where the pilot and engines are
-  const hump = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), dark);
-  hump.scale.set(1.5, 0.75, 7.5);
-  hump.position.set(0, 0.05, -1.0);
-  group.add(hump);
-  // Two small tail fins, tilted outward
-  [-1, 1].forEach(function (side) {
-    const fin = finPart([[1.0, 0], [3.2, 0], [3.4, 1.8], [2.6, 1.8]].map(function (p) { return [-p[0], p[1]]; }), 0.1, darker);
-    fin.position.set(side * 1.6, 0.2, 0);
-    fin.rotation.z = -side * 0.5;
-    group.add(fin);
-  });
-  // Engine exhausts at the back
-  [-0.8, 0.8].forEach(function (x) {
-    const exhaust = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.35, 0.3), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-    exhaust.position.set(x, 0.05, 4.4);
-    group.add(exhaust);
-  });
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0x8fc8ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.4, 3.5, 12, 1, true), flameMat);
-  flame.geometry.translate(0, -1.75, 0);
-  flame.rotation.x = -Math.PI / 2;
-  flame.position.set(0, 0.05, 4.6);
-  flame.scale.x = 2.6;
-  group.add(flame);
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 10),
-    new THREE.MeshStandardMaterial({ color: 0x5a4a20, roughness: 0.15, metalness: 0.8, transparent: true, opacity: 0.8 }));
-  canopy.scale.set(1, 0.7, 2.6);
-  canopy.position.set(0, 0.62, -4.2);
-  group.add(canopy);
-  const gear = addWheels(group, [[0, -5.5], [-1.6, 1.0], [1.6, 1.0]], 1.6, 1);
-  addCockpit(group, new THREE.Vector3(0, 0.85, -4.2));
-  return { group: group, gear: gear, flame: flame, canopy: canopy };
-}
-
 // ---- An F-18 Hornet: a navy fighter with two engines and two tail fins that lean outward ----
 function buildF18() {
   const group = new THREE.Group();
@@ -676,6 +633,53 @@ function buildF18() {
   return { group: group, gear: gear, flame: flame, canopy: canopy };
 }
 
+// ---- A C-17: a giant gray cargo plane with four engines, a wing on top, and a tall T-shaped tail ----
+function buildC17() {
+  const group = new THREE.Group();
+  const grey = paint(0x8d969c), darkGrey = paint(0x5c646a), dark = paint(0x2a2a2a);
+  // The fat round body (nose is -Z)
+  group.add(roundBody([[0, -21], [1.1, -20.4], [1.9, -19], [2.4, -16], [2.6, -12], [2.6, 10], [2.3, 14], [1.5, 18], [0.5, 21]]
+    .map(function (p) { return [p[0], -p[1]]; }), grey, 20));
+  const windows = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.55, 1.6), dark);   // cockpit windows
+  windows.position.set(0, 1.75, -17.5);
+  windows.rotation.x = 0.35;
+  group.add(windows);
+  // The wing sits on top of the body (a "high wing"), and sweeps back a little
+  const wings = flatPart(mirrorOutline([[0, -4], [16, 3.5], [16, 6.5], [0, 7]]), 0.45, grey);
+  wings.position.y = 1.2;
+  group.add(wings);
+  [-1, 1].forEach(function (side) {
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.4, 1.8), grey);     // little upturned wingtips
+    tip.position.set(side * 16.4, 2.4, 5.0);
+    group.add(tip);
+  });
+  // Four big engines under the wings
+  [[-9.5, 1.0], [-4.5, -1.4], [4.5, -1.4], [9.5, 1.0]].forEach(function (e) {
+    const engine = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.85, 4.0, 16, 1, true), darkGrey);
+    engine.rotation.x = Math.PI / 2;
+    engine.position.set(e[0], 0.1, e[1]);
+    group.add(engine);
+    const fan = new THREE.Mesh(new THREE.CircleGeometry(0.9, 16), dark);
+    fan.position.set(e[0], 0.1, e[1] - 2.02);
+    fan.rotation.y = Math.PI;
+    group.add(fan);
+  });
+  // The tall T-shaped tail: a big fin with small wings on top
+  group.add(finPart([[-11, 1.5], [-20, 1.5], [-21.2, 10.5], [-18, 10.5]], 0.4, grey));
+  const stabs = flatPart(mirrorOutline([[0, 17.5], [7.5, 20], [7.5, 21.5], [0, 21.5]]), 0.3, grey);
+  stabs.position.y = 10.2;
+  group.add(stabs);
+  // Bumps on the sides of the body, where the wheels fold away
+  [-1, 1].forEach(function (side) {
+    const bump = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.5, 8), darkGrey);
+    bump.position.set(side * 2.5, -1.8, 4);
+    group.add(bump);
+  });
+  const gear = addWheels(group, [[0, -13], [-2.6, 3], [2.6, 3], [-2.6, 5.5], [2.6, 5.5]], 4.2, 1.8);
+  addCockpit(group, new THREE.Vector3(0, 1.6, -16.8), 1.6);
+  return { group: group, gear: gear, canopy: windows };
+}
+
 // ---- All the planes you can choose in the hangar, and how each one flies ----
 // thrust = engine power, burner = extra afterburner power (0 = none), drag = how much the air slows it,
 // takeoff / stall = speeds in meters per second, pitch / roll / turn = how quickly it moves,
@@ -706,11 +710,11 @@ const PLANES = {
     pitch: 1.1, roll: 2.4, turn: 0.7, wheels: 1.7, eye: [0, 0.95, -3.3], chase: [0, 4.5, 23],
     length: 17, reach: 12, bump: 3.5, sound: 'jet'
   },
-  stealth: {
-    name: 'Stealth Jet', icon: '🦇', about: 'The fastest of all',
-    build: buildStealth, thrust: 9, burner: 6, drag: 0.000133, takeoff: 70, stall: 58,
-    pitch: 1.2, roll: 2.6, turn: 0.75, wheels: 1.6, eye: [0, 0.85, -4.2], chase: [0, 4.5, 26],
-    length: 19, reach: 13, bump: 4, sound: 'jet'
+  c17: {
+    name: 'C-17 Cargo', icon: '🛬', about: 'Giant cargo plane',
+    build: buildC17, thrust: 5, burner: 0, drag: 0.00009, takeoff: 70, stall: 58,
+    pitch: 0.5, roll: 0.8, turn: 0.45, wheels: 4.2, eye: [0, 1.6, -16.8], chase: [0, 12, 72],
+    length: 42, reach: 24, bump: 7, sound: 'airliner'
   }
 };
 
@@ -1186,7 +1190,7 @@ function updateFlying(dt) {
   // Fire from the engine: bigger with more power
   if (jetParts.flame) {
     const fire = jet.throttle + (burner ? 1.2 : 0);
-    const wide = planeType === 'stealth' ? 2.6 : 1;
+    const wide = 1;
     jetParts.flame.visible = fire > 0.05;
     jetParts.flame.scale.set((0.6 + fire * 0.3) * wide, 0.2 + fire * (0.9 + Math.random() * 0.3), 0.6 + fire * 0.3);
     if (planeType === 'f16' || planeType === 'f18') jetParts.flame.material.color.setHex(burner ? 0xff8a30 : 0xffc070);
