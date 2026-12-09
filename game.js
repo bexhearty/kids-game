@@ -687,6 +687,7 @@ window.addEventListener('keydown', function (e) {
     if (e.code === 'KeyC') toggleView();
     if (e.code === 'Space') { jump(); fire(); }   // Space jumps when walking, and fires when flying
     if (e.code === 'KeyF') fire();
+    if (e.code === 'KeyM') fireMissile();
   }
   keys[e.code] = true;
   if (e.code.indexOf('Arrow') === 0 || e.code === 'Space') e.preventDefault(); // Don't scroll the page
@@ -740,6 +741,8 @@ jumpBtn.addEventListener('pointerdown', function (e) { jump(); e.preventDefault(
 viewBtn.addEventListener('pointerdown', function (e) { toggleView(); e.preventDefault(); });
 const fireBtn = document.getElementById('fire');
 fireBtn.addEventListener('pointerdown', function (e) { fire(); e.preventDefault(); });
+const missileBtn = document.getElementById('missile');
+missileBtn.addEventListener('pointerdown', function (e) { fireMissile(); e.preventDefault(); });
 
 const hint = document.getElementById('hint'), message = document.getElementById('message');
 let messageTimer = 0;
@@ -849,6 +852,56 @@ function updateBalls(dt) {
     if (hitGround || b.age > 8) {            // It landed (or flew too far): take it away
       scene.remove(b.mesh);
       balls.splice(i, 1);
+    }
+  }
+}
+
+// ---- Missiles! Faster than cannonballs, and they fly straight ----
+const missileSpeed = 260;    // How fast a missile leaves the plane (meters per second, on top of the plane's own speed)
+const missileDelay = 1;      // Seconds you must wait between missiles
+const missiles = [];
+const missileWhite = new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: 0.4, metalness: 0.3 });
+const missileRed = new THREE.MeshStandardMaterial({ color: 0xd8342c, roughness: 0.4, metalness: 0.3 });
+const missileFire = new THREE.MeshBasicMaterial({ color: 0xff9a30 });
+let missileWait = 0;
+
+function buildMissile() {
+  const m = new THREE.Group();
+  // Everything is built pointing forward (the front of the plane is -Z)
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 3, 10), missileWhite);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.9, 10), missileRed);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.2, 1.6, 8), missileFire);
+  body.rotation.x = nose.rotation.x = -Math.PI / 2;   // Lay them down so they point forward
+  flame.rotation.x = Math.PI / 2;                      // The flame points backward
+  nose.position.z = -1.95;                             // Nose at the front
+  flame.position.z = 2.2;                              // Flame at the back
+  m.add(body, nose, flame);
+  return m;
+}
+
+function fireMissile() {
+  if (mode !== 'fly' || missileWait > 0) return;
+  missileWait = missileDelay;
+  const g = jetParts.group;
+  const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion);
+  const m = buildMissile();
+  m.quaternion.copy(g.quaternion);
+  m.position.copy(g.position).addScaledVector(nose, plane.length * 0.5 + 4);
+  scene.add(m);
+  missiles.push({ mesh: m, vel: nose.multiplyScalar(missileSpeed + jet.speed), age: 0 });
+  sfx.rocket();
+}
+
+function updateMissiles(dt) {
+  missileWait -= dt;
+  for (let i = missiles.length - 1; i >= 0; i--) {
+    const b = missiles[i], p = b.mesh.position;
+    p.addScaledVector(b.vel, dt);
+    b.age += dt;
+    const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
+    if (hitGround || b.age > 8) {            // It landed (or flew too far): take it away
+      scene.remove(b.mesh);
+      missiles.splice(i, 1);
     }
   }
 }
@@ -1235,6 +1288,7 @@ const sfx = {
   clunk: function () { blip({ freq: 300, volume: 0.6, time: 0.15 }); blip({ tone: 'square', from: 120, to: 80, volume: 0.12, time: 0.1 }); },
   land: function () { blip({ filter: 'bandpass', freq: 1800, volume: 0.5, time: 0.25 }); blip({ freq: 200, volume: 0.6, time: 0.3 }); },
   shoot: function () { blip({ freq: 900, volume: 0.7, time: 0.3 }); blip({ tone: 'sine', from: 180, to: 50, volume: 0.7, time: 0.25 }); },
+  rocket: function () { blip({ filter: 'bandpass', freq: 1500, volume: 0.6, time: 0.8 }); blip({ tone: 'sawtooth', from: 220, to: 90, volume: 0.35, time: 0.7 }); },
   beep: function () { blip({ tone: 'square', from: 950, volume: 0.08, time: 0.15 }); },
   crash: function (splash) {
     if (splash) {
@@ -1418,7 +1472,9 @@ function frame(now) {
   if (mode !== 'walk') showPicker(false);
   viewBtn.classList.toggle('hidden', mode !== 'fly');
   fireBtn.classList.toggle('hidden', mode !== 'fly');
+  missileBtn.classList.toggle('hidden', mode !== 'fly');
   updateBalls(dt);
+  updateMissiles(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   actionBtn.classList.toggle('hidden', !actionReady);
   actionBtn.textContent = actionReady === 'in' ? 'Get in ✈️' : 'Get out 🚶';
