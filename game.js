@@ -824,6 +824,10 @@ jumpBtn.addEventListener('pointerdown', function (e) { jump(); e.preventDefault(
 viewBtn.addEventListener('pointerdown', function (e) { toggleView(); e.preventDefault(); });
 const bombBtn = document.getElementById('bomb');
 bombBtn.addEventListener('pointerdown', function (e) { dropBomb(); e.preventDefault(); });
+const gunBtn = document.getElementById('gun');          // Hold it down to keep shooting
+gunBtn.addEventListener('pointerdown', function (e) { gunHeld = true; e.preventDefault(); });
+['pointerup', 'pointercancel'].forEach(function (ev) { window.addEventListener(ev, function () { gunHeld = false; }); });
+window.addEventListener('blur', function () { gunHeld = false; });
 const missileBtn = document.getElementById('missile');
 missileBtn.addEventListener('pointerdown', function (e) { fireMissile(); e.preventDefault(); });
 
@@ -1151,6 +1155,68 @@ function updateTargets(dt) {
   }
 }
 placeTargets();
+
+// ---- Bullets! Hold the button and the plane's machine gun goes brrrrt ----
+const bulletSpeed = 320;     // How fast a bullet leaves the plane (meters per second, on top of the plane's own speed)
+const bulletGravity = 6;     // Bullets drop just a tiny bit
+const gunDelay = 0.07;       // Seconds between bullets while you hold the button
+const bullets = [];
+const bulletShape = new THREE.BoxGeometry(0.14, 0.14, 1.4);
+const bulletColor = new THREE.MeshBasicMaterial({ color: 0xffe14a });
+let gunWait = 0, gunSide = 1, gunHeld = false;
+
+function shootBullet() {
+  const g = jetParts.group;
+  const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion);
+  gunSide = -gunSide;                                                       // Bullets come out of the left and right side, one after the other
+  const side = new THREE.Vector3(gunSide * 1.2, -0.3, 0).applyQuaternion(g.quaternion);
+  const bullet = new THREE.Mesh(bulletShape, bulletColor);
+  bullet.position.copy(g.position).addScaledVector(nose, plane.length * 0.5 + 2).add(side);
+  const spread = 0.006;                                                     // A tiny wobble, so it looks like a real gun
+  const vel = nose.clone().add(new THREE.Vector3((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread))
+    .multiplyScalar(bulletSpeed + jet.speed);
+  bullet.lookAt(bullet.position.clone().add(vel));
+  scene.add(bullet);
+  bullets.push({ mesh: bullet, vel: vel, age: 0 });
+  sfx.gun();
+}
+
+// A little puff of dust (or a tiny splash in the sea) where a bullet lands
+function dust(x, z) {
+  const splash = groundHeight(x, z) < 0.3;
+  const y = Math.max(0, groundHeight(x, z)) + 0.3;
+  for (let i = 0; i < 2; i++) {
+    const mesh = new THREE.Mesh(blastShape, new THREE.MeshBasicMaterial({ color: splash ? 0xdfefff : 0xb59b6a, transparent: true, opacity: 0.6 }));
+    mesh.position.set(x + (Math.random() - 0.5) * 1.5, y, z + (Math.random() - 0.5) * 1.5);
+    mesh.scale.setScalar(0.3);
+    scene.add(mesh);
+    blasts.push({ mesh: mesh, grow: 3, rise: 2, life: 0.5, age: 0, start: 0.6 });
+  }
+}
+
+function updateBullets(dt) {
+  gunWait -= dt;
+  if (mode === 'fly' && (keys.KeyB || gunHeld)) {
+    for (let n = 0; n < 3 && gunWait <= 0; n++) { shootBullet(); gunWait += gunDelay; }
+  } else {
+    gunWait = Math.max(gunWait, 0);
+  }
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i], p = b.mesh.position;
+    b.vel.y -= bulletGravity * dt;
+    const ox = p.x, oy = p.y, oz = p.z;
+    p.addScaledVector(b.vel, dt);
+    b.age += dt;
+    const hitThing = hitTarget(ox, oy, oz, p.x, p.y, p.z);
+    if (hitThing) { knockDown(hitThing); scene.remove(b.mesh); bullets.splice(i, 1); continue; }
+    const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
+    if (hitGround || b.age > 3) {              // It landed (or flew too far): take it away
+      if (hitGround) dust(p.x, p.z);
+      scene.remove(b.mesh);
+      bullets.splice(i, 1);
+    }
+  }
+}
 
 function toggleView() {
   if (mode === 'fly') jet.view = jet.view === 'cockpit' ? 'chase' : 'cockpit';
@@ -1539,6 +1605,7 @@ const sfx = {
     blip({ freq: 500, volume: 0.9 * loud, time: 0.9 });                       // The BOOM
     blip({ tone: 'sine', from: 100, to: 35, volume: 0.8 * loud, time: 0.6 }); // Deep thump
   },
+  gun: function () { blip({ filter: 'bandpass', freq: 1800, volume: 0.22, time: 0.06 }); blip({ tone: 'square', from: 220, to: 90, volume: 0.06, time: 0.05 }); },
   rocket: function () { blip({ filter: 'bandpass', freq: 1500, volume: 0.6, time: 0.8 }); blip({ tone: 'sawtooth', from: 220, to: 90, volume: 0.35, time: 0.7 }); },
   beep: function () { blip({ tone: 'square', from: 950, volume: 0.08, time: 0.15 }); },
   crash: function (splash) {
@@ -1724,8 +1791,10 @@ function frame(now) {
   viewBtn.classList.toggle('hidden', mode !== 'fly');
   bombBtn.classList.toggle('hidden', mode !== 'fly');
   missileBtn.classList.toggle('hidden', mode !== 'fly');
+  gunBtn.classList.toggle('hidden', mode !== 'fly');
   updateBombs(dt);
   updateMissiles(dt);
+  updateBullets(dt);
   updateBlasts(dt);
   updateTargets(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');

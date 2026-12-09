@@ -40,6 +40,8 @@
             width: 100px; height: 100px; border-radius: 50%; padding: 0; font-size: 18px; background: rgba(160,40,20,0.8); }
     #missile { right: calc(120px + env(safe-area-inset-right)); bottom: calc(150px + env(safe-area-inset-bottom));
                width: 80px; height: 80px; border-radius: 50%; padding: 0; font-size: 30px; background: rgba(30,90,60,0.85); }
+    #gun { right: calc(228px + env(safe-area-inset-right)); bottom: calc(50px + env(safe-area-inset-bottom));
+           width: 80px; height: 80px; border-radius: 50%; padding: 0; font-size: 30px; background: rgba(140,110,10,0.85); }
     #bomb:active { background: rgba(230,70,30,0.95); }
     #vol { left: calc(16px + env(safe-area-inset-left)); top: calc(16px + env(safe-area-inset-top));
            font-size: 24px; padding: 8px 14px; }
@@ -76,6 +78,7 @@
   <button id="action" class="ctrl btn hidden">Get in ✈️</button>
   <button id="jump" class="ctrl btn">Jump</button>
   <button id="bomb" class="ctrl btn hidden">💣 Bomb</button>
+  <button id="gun" class="ctrl btn hidden">🔫</button>
   <button id="missile" class="ctrl btn hidden">🚀</button>
   <button id="view" class="ctrl btn hidden">👁 View</button>
   <button id="vol" class="ctrl btn">🔊</button>
@@ -83,6 +86,6 @@
 
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=19"></script>
+  <script src="game.js?v=20"></script>
 </body>
 </html>
