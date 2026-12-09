@@ -36,6 +36,9 @@
     #action { right: calc(24px + env(safe-area-inset-right)); bottom: calc(260px + env(safe-area-inset-bottom)); }
     #jump { right: calc(24px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom));
             width: 110px; height: 110px; border-radius: 50%; padding: 0; }
+    #fire { right: calc(110px + env(safe-area-inset-right)); bottom: calc(40px + env(safe-area-inset-bottom));
+            width: 100px; height: 100px; border-radius: 50%; padding: 0; background: rgba(160,40,20,0.8); }
+    #fire:active { background: rgba(230,70,30,0.95); }
     #vol { left: calc(16px + env(safe-area-inset-left)); top: calc(16px + env(safe-area-inset-top));
            font-size: 24px; padding: 8px 14px; }
     #view { right: calc(16px + env(safe-area-inset-right)); top: calc(16px + env(safe-area-inset-top));
@@ -67,12 +70,13 @@
   <div id="throttle" class="ctrl hidden"><div id="throttleFill"></div><div id="abZone">BURNER</div><div id="throttleLabel">0%</div></div>
   <button id="action" class="ctrl btn hidden">Get in ✈️</button>
   <button id="jump" class="ctrl btn">Jump</button>
+  <button id="fire" class="ctrl btn hidden">💥 Fire</button>
   <button id="view" class="ctrl btn hidden">👁 View</button>
   <button id="vol" class="ctrl btn">🔊</button>
   <div id="picker" class="hidden"></div>
 
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=12"></script>
+  <script src="game.js?v=13"></script>
 </body>
 </html>

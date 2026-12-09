@@ -685,7 +685,8 @@ window.addEventListener('keydown', function (e) {
   if (!keys[e.code]) {                        // Only when first pressed, not while held down
     if (e.code === 'Enter' || e.code === 'KeyE') pressAction();
     if (e.code === 'KeyC') toggleView();
-    if (e.code === 'Space') jump();
+    if (e.code === 'Space') { jump(); fire(); }   // Space jumps when walking, and fires when flying
+    if (e.code === 'KeyF') fire();
   }
   keys[e.code] = true;
   if (e.code.indexOf('Arrow') === 0 || e.code === 'Space') e.preventDefault(); // Don't scroll the page
@@ -737,6 +738,8 @@ const actionBtn = document.getElementById('action'), jumpBtn = document.getEleme
 actionBtn.addEventListener('pointerdown', function (e) { pressAction(); e.preventDefault(); });
 jumpBtn.addEventListener('pointerdown', function (e) { jump(); e.preventDefault(); });
 viewBtn.addEventListener('pointerdown', function (e) { toggleView(); e.preventDefault(); });
+const fireBtn = document.getElementById('fire');
+fireBtn.addEventListener('pointerdown', function (e) { fire(); e.preventDefault(); });
 
 const hint = document.getElementById('hint'), message = document.getElementById('message');
 let messageTimer = 0;
@@ -812,6 +815,42 @@ function pressAction() {
 
 function jump() {
   if (mode === 'walk' && me.onFloor) { me.vy = 6; me.onFloor = false; sfx.jump(); }
+}
+
+// ---- Cannonballs! Fire them from the plane while flying ----
+const ballSpeed = 140;       // How fast a cannonball leaves the plane (meters per second, on top of the plane's own speed)
+const ballGravity = 25;      // How fast a cannonball drops
+const fireDelay = 0.25;      // Seconds you must wait between shots
+const balls = [];
+const ballShape = new THREE.SphereGeometry(0.5, 10, 8);
+const ballColor = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.5, metalness: 0.6 });
+let fireWait = 0;
+
+function fire() {
+  if (mode !== 'fly' || fireWait > 0) return;
+  fireWait = fireDelay;
+  const g = jetParts.group;
+  const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion);
+  const ball = new THREE.Mesh(ballShape, ballColor);
+  ball.position.copy(g.position).addScaledVector(nose, plane.length * 0.5 + 2);
+  scene.add(ball);
+  balls.push({ mesh: ball, vel: nose.multiplyScalar(ballSpeed + jet.speed), age: 0 });
+  sfx.shoot();
+}
+
+function updateBalls(dt) {
+  fireWait -= dt;
+  for (let i = balls.length - 1; i >= 0; i--) {
+    const b = balls[i], p = b.mesh.position;
+    b.vel.y -= ballGravity * dt;
+    p.addScaledVector(b.vel, dt);
+    b.age += dt;
+    const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
+    if (hitGround || b.age > 8) {            // It landed (or flew too far): take it away
+      scene.remove(b.mesh);
+      balls.splice(i, 1);
+    }
+  }
 }
 
 function toggleView() {
@@ -1195,6 +1234,7 @@ const sfx = {
   jump: function () { blip({ tone: 'sine', from: 260, to: 620, volume: 0.25, time: 0.25 }); },
   clunk: function () { blip({ freq: 300, volume: 0.6, time: 0.15 }); blip({ tone: 'square', from: 120, to: 80, volume: 0.12, time: 0.1 }); },
   land: function () { blip({ filter: 'bandpass', freq: 1800, volume: 0.5, time: 0.25 }); blip({ freq: 200, volume: 0.6, time: 0.3 }); },
+  shoot: function () { blip({ freq: 900, volume: 0.7, time: 0.3 }); blip({ tone: 'sine', from: 180, to: 50, volume: 0.7, time: 0.25 }); },
   beep: function () { blip({ tone: 'square', from: 950, volume: 0.08, time: 0.15 }); },
   crash: function (splash) {
     if (splash) {
@@ -1377,6 +1417,8 @@ function frame(now) {
   document.getElementById('abZone').style.display = plane.burner ? '' : 'none';
   if (mode !== 'walk') showPicker(false);
   viewBtn.classList.toggle('hidden', mode !== 'fly');
+  fireBtn.classList.toggle('hidden', mode !== 'fly');
+  updateBalls(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   actionBtn.classList.toggle('hidden', !actionReady);
   actionBtn.textContent = actionReady === 'in' ? 'Get in ✈️' : 'Get out 🚶';
