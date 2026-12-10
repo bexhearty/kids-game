@@ -47,6 +47,19 @@
            font-size: 24px; padding: 8px 14px; }
     #travel { left: calc(16px + env(safe-area-inset-left)); top: calc(118px + env(safe-area-inset-top));
               font-size: 16px; padding: 8px 14px; }
+    #mpBtn { right: calc(16px + env(safe-area-inset-right)); top: calc(76px + env(safe-area-inset-top));
+             font-size: 16px; padding: 8px 14px; }
+    #mpPanel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 420px); box-sizing: border-box;
+               z-index: 10; pointer-events: auto; touch-action: auto; background: rgba(15,30,60,0.96); color: white;
+               border: 3px solid rgba(255,255,255,0.7); border-radius: 18px; padding: 16px; font-size: 18px; text-align: center; }
+    #mpPanel h2 { margin: 0 0 10px; font-size: 22px; }
+    #mpPanel .btn { font-size: 18px; padding: 10px 16px; margin: 6px 4px; }
+    #mpPanel input { font-size: 26px; text-transform: uppercase; width: 5.5em; text-align: center; letter-spacing: 5px; padding: 8px;
+                     border-radius: 10px; border: 2px solid white; background: white; color: black;
+                     -webkit-user-select: text; user-select: text; }
+    #mpCodeShow { font-size: 44px; font-weight: bold; letter-spacing: 8px; margin: 6px 0; }
+    #mpStatus { min-height: 1.4em; margin: 8px 0; font-size: 16px; }
+    #mpPlayers { text-align: left; display: inline-block; margin: 4px 0; font-size: 18px; }
     #view { right: calc(16px + env(safe-area-inset-right)); top: calc(16px + env(safe-area-inset-top));
             font-size: 18px; padding: 10px 16px; }
     #score { position: fixed; left: calc(16px + env(safe-area-inset-left)); top: calc(76px + env(safe-area-inset-top));
@@ -68,6 +81,10 @@
   </style>
   <!-- Load three.js, the library that draws 3D worlds -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+  <!-- Load PeerJS: it connects your device to your friends' devices, so you can play together.
+       The "integrity" fingerprint makes the browser refuse the file if it was ever changed. -->
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"
+          integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
 </head>
 <body>
   <canvas id="hud"></canvas>
@@ -85,10 +102,28 @@
   <button id="view" class="ctrl btn hidden">👁 View</button>
   <button id="travel" class="ctrl btn hidden">🚢 Go to carrier</button>
   <button id="vol" class="ctrl btn">🔊</button>
+  <button id="mpBtn" class="ctrl btn">🌐 Play together</button>
+  <div id="mpPanel" class="hidden">
+    <h2>🌐 Play together (up to 5)</h2>
+    <div id="mpIntro">
+      <button id="mpStart" class="btn">🎮 Start a game</button>
+      <div>or join a friend's game:</div>
+      <input id="mpCodeInput" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE">
+      <button id="mpJoin" class="btn">Join</button>
+    </div>
+    <div id="mpGame" class="hidden">
+      <div>Your game code:</div>
+      <div id="mpCodeShow"></div>
+      <div id="mpPlayers"></div><br>
+      <button id="mpLeave" class="btn">Leave game</button>
+    </div>
+    <div id="mpStatus"></div>
+    <button id="mpClose" class="btn">Close</button>
+  </div>
   <div id="picker" class="hidden"></div>
 
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=26"></script>
+  <script src="game.js?v=27"></script>
 </body>
 </html>

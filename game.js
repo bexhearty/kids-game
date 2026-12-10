@@ -295,9 +295,9 @@ for (let c = 0; c < 55; c++) {
 // 4. YOU! (the person)
 // ===================================================================================
 // Built from blocks, just like in the old flat game: blue shirt, grey trousers.
-function buildPerson() {
+function buildPerson(shirtColor) {
   const skin = new THREE.MeshLambertMaterial({ color: 0xffcc99 });
-  const shirt = new THREE.MeshLambertMaterial({ color: 0x3366ff });
+  const shirt = new THREE.MeshLambertMaterial({ color: shirtColor || 0x3366ff });
   const pants = new THREE.MeshLambertMaterial({ color: 0x444444 });
   const black = new THREE.MeshLambertMaterial({ color: 0x111111 });
   const group = new THREE.Group();
@@ -328,7 +328,7 @@ function buildPerson() {
   const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.025, 0.02), new THREE.MeshLambertMaterial({ color: 0x993333 }));
   mouth.position.set(0, 1.66, -0.21);
   group.add(body, head, eyeL, eyeR, mouth);
-  return { group: group, legL: legL, legR: legR, armL: armL, armR: armR };
+  return { group: group, legL: legL, legR: legR, armL: armL, armR: armR, shirt: shirt };
 }
 
 const person = buildPerson();
@@ -1043,6 +1043,7 @@ if (place === 'carrier') putPersonByAircraft();
 // ===================================================================================
 const keys = {};
 window.addEventListener('keydown', function (e) {
+  if (e.target && e.target.tagName === 'INPUT') return;     // Typing the game code? Don't fly the plane!
   if (!keys[e.code]) {                        // Only when first pressed, not while held down
     if (e.code === 'Enter' || e.code === 'KeyE') pressAction();
     if (e.code === 'KeyC') toggleView();
@@ -1053,7 +1054,7 @@ window.addEventListener('keydown', function (e) {
   keys[e.code] = true;
   if (e.code.indexOf('Arrow') === 0 || e.code === 'Space') e.preventDefault(); // Don't scroll the page
 });
-window.addEventListener('keyup', function (e) { keys[e.code] = false; });
+window.addEventListener('keyup', function (e) { if (e.target && e.target.tagName === 'INPUT') return; keys[e.code] = false; });
 window.addEventListener('blur', function () { for (const k in keys) keys[k] = false; });
 
 // The joystick: drag the knob. joy.x is left (-1) to right (1), joy.y is up (-1) to down (1).
@@ -2390,6 +2391,309 @@ function drawHud() {
 }
 
 // ===================================================================================
+// 10b. PLAY TOGETHER: up to 5 players, each on their own device, joined with a secret code.
+// It uses PeerJS (loaded in index.html) to connect the devices. One player is the "host" and makes the code.
+// The others "join" with it. Everybody sends where they are about 10 times a second, and the host passes it on.
+// No names, no chat, no pictures: just where your plane is, and which colour you are.
+// ===================================================================================
+const maxPlayers = 5;
+const playerColors = [0xe8453c, 0x3c8de8, 0x3cc46a, 0xf2c230, 0xb15be8];
+const playerDots = ['🔴', '🔵', '🟢', '🟡', '🟣'];
+const codeLetters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';    // No 0, O, 1, I or L, so codes are easy to read out loud
+const online = { peer: null, role: null, code: '', myIndex: 0, hostConn: null, guests: {}, remotes: {}, sendTimer: 0, time: 0, joinTimer: null };
+
+const mpBtn = document.getElementById('mpBtn'), mpPanel = document.getElementById('mpPanel');
+const mpIntro = document.getElementById('mpIntro'), mpGame = document.getElementById('mpGame');
+const mpStatus = document.getElementById('mpStatus'), mpCodeInput = document.getElementById('mpCodeInput');
+const mpCodeShow = document.getElementById('mpCodeShow'), mpPlayers = document.getElementById('mpPlayers');
+function say(text) { mpStatus.textContent = text; }
+function playerCount() { return 1 + (online.role === 'host' ? Object.keys(online.guests).length : Object.keys(online.remotes).length); }
+
+function updateOnlineUI() {
+  const on = !!online.role;
+  mpBtn.textContent = on ? '🌐 ' + online.code + ' · ' + playerCount() + '/' + maxPlayers : '🌐 Play together';
+  mpIntro.classList.toggle('hidden', on);
+  mpGame.classList.toggle('hidden', !on);
+  mpCodeShow.textContent = online.code;
+  mpPlayers.textContent = '';
+  if (!on) return;
+  const here = [online.myIndex].concat(Object.keys(online.remotes).map(Number)).sort();
+  here.forEach(function (i) {
+    const row = document.createElement('div');
+    row.textContent = playerDots[i] + ' Player ' + (i + 1) + (i === online.myIndex ? ' (you)' : '');
+    mpPlayers.appendChild(row);
+  });
+}
+
+mpBtn.addEventListener('click', function () { mpPanel.classList.toggle('hidden'); updateOnlineUI(); });
+document.getElementById('mpClose').addEventListener('click', function () { mpPanel.classList.add('hidden'); });
+document.getElementById('mpStart').addEventListener('click', function () { hostGame(0); });
+document.getElementById('mpJoin').addEventListener('click', function () { joinGame(mpCodeInput.value); });
+document.getElementById('mpLeave').addEventListener('click', function () { leaveGame('You left the game.'); });
+
+// ---- Other players, as we see them ----
+function makeRemote(index) {
+  const color = playerColors[index];
+  const person = buildPerson(color);
+  person.group.visible = false;
+  scene.add(person.group);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 160, 10, 1, true),    // A tall coloured beam, so you can spot your friends from far away
+    new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }));
+  beam.geometry.translate(0, 80, 0);
+  beam.visible = false;
+  scene.add(beam);
+  let label = null;
+  try {                                                                                  // A little "P2" sign above them
+    const canvas = document.createElement('canvas');
+    canvas.width = 128; canvas.height = 64;
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#' + ('000000' + color.toString(16)).slice(-6);
+    c.fillRect(0, 0, 128, 64);
+    c.fillStyle = '#ffffff';
+    c.font = 'bold 44px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('P' + (index + 1), 64, 34);
+    label = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true }));
+    label.visible = false;
+    scene.add(label);
+  } catch (e) { label = null; }
+  return { index: index, type: null, vehicle: null, parts: null, person: person, beam: beam, label: label,
+           tp: new THREE.Vector3(), tq: new THREE.Quaternion(), tv: false, walking: false, pp: new THREE.Vector3(), ph: 0,
+           walkTime: 0, fresh: true, seen: online.time };
+}
+
+function setRemoteVehicle(r, type) {
+  if (r.vehicle) scene.remove(r.vehicle);
+  r.type = type;
+  r.parts = PLANES[type].build();
+  r.vehicle = r.parts.group;
+  r.vehicle.visible = false;
+  scene.add(r.vehicle);
+}
+
+function removeRemote(index) {
+  const r = online.remotes[index];
+  if (!r) return;
+  [r.vehicle, r.person.group, r.beam, r.label].forEach(function (o) { if (o) scene.remove(o); });
+  delete online.remotes[index];
+  updateOnlineUI();
+}
+
+// Is this a number we can trust? (Messages come from other people's devices, so we check everything.)
+function goodNumber(n) { return typeof n === 'number' && isFinite(n) && Math.abs(n) < 20000; }
+function readState(d) {
+  if (!d || typeof d !== 'object' || d.t !== 's' || typeof d.ty !== 'string' || !Object.prototype.hasOwnProperty.call(PLANES, d.ty)) return null;
+  if (!Array.isArray(d.v) || d.v.length !== 8 || !d.v.every(goodNumber)) return null;
+  let w = null;
+  if (d.w !== null && d.w !== undefined) {
+    if (!Array.isArray(d.w) || d.w.length !== 4 || !d.w.every(goodNumber)) return null;
+    w = d.w.slice();
+  }
+  return { ty: d.ty, v: d.v.slice(), w: w };
+}
+
+function applyRemoteState(index, s) {
+  let r = online.remotes[index];
+  if (!r) {
+    r = online.remotes[index] = makeRemote(index);
+    showMessage(playerDots[index] + ' Player ' + (index + 1) + ' is here!', 2.5);
+    updateOnlineUI();
+  }
+  if (r.type !== s.ty) setRemoteVehicle(r, s.ty);
+  r.seen = online.time;
+  r.tp.set(s.v[0], s.v[1], s.v[2]);
+  r.tq.set(s.v[3], s.v[4], s.v[5], s.v[6]);
+  if (r.tq.lengthSq() < 0.0001) r.tq.identity(); else r.tq.normalize();
+  r.tv = s.v[7] === 1;
+  r.walking = !!s.w;
+  if (s.w) { r.pp.set(s.w[0], s.w[1], s.w[2]); r.ph = s.w[3]; }
+  if (r.fresh) {                                              // The first time, just appear there
+    r.fresh = false;
+    r.vehicle.position.copy(r.tp); r.vehicle.quaternion.copy(r.tq);
+    r.person.group.position.copy(r.pp); r.person.group.rotation.y = r.ph;
+  }
+}
+
+function updateRemotes(dt) {
+  const ease = 1 - Math.exp(-10 * dt);
+  for (const k in online.remotes) {
+    const r = online.remotes[k];
+    if (online.time - r.seen > 8) { removeRemote(Number(k)); continue; }      // Gone quiet for a while: they left
+    if (r.vehicle.position.distanceTo(r.tp) > 300) r.vehicle.position.copy(r.tp);   // Far away: jump there
+    r.vehicle.position.lerp(r.tp, ease);
+    r.vehicle.quaternion.slerp(r.tq, ease);
+    r.vehicle.visible = r.tv;
+    const before = r.person.group.position.clone();
+    if (before.distanceTo(r.pp) > 300) r.person.group.position.copy(r.pp);
+    r.person.group.position.lerp(r.pp, ease);
+    const turn = Math.atan2(Math.sin(r.ph - r.person.group.rotation.y), Math.cos(r.ph - r.person.group.rotation.y));
+    r.person.group.rotation.y += turn * ease;
+    r.person.group.visible = r.walking;
+    // Walking: swing the arms and legs
+    const pace = r.walking && dt > 0 ? before.distanceTo(r.person.group.position) / dt : 0;
+    if (pace > 0.5) {
+      r.walkTime += dt * pace * 1.6;
+      const swing = Math.sin(r.walkTime) * 0.6;
+      r.person.legL.rotation.x = swing; r.person.legR.rotation.x = -swing; r.person.armL.rotation.x = -swing; r.person.armR.rotation.x = swing;
+    } else {
+      r.person.legL.rotation.x = r.person.legR.rotation.x = r.person.armL.rotation.x = r.person.armR.rotation.x = 0;
+    }
+    if (r.parts && !r.walking && r.tv) {                                      // Spin their rotors and radar
+      if (r.parts.rotor) { r.parts.rotor.rotation.y += 25 * dt; r.parts.tailRotor.rotation.x += 45 * dt; }
+      if (r.parts.radar) r.parts.radar.rotation.y += 2.5 * dt;
+    }
+    // The coloured beam and the sign follow them
+    const focus = r.walking ? r.person.group.position : r.vehicle.position;
+    const shown = r.walking || r.tv;
+    r.beam.visible = shown;
+    r.beam.position.copy(focus);
+    if (r.label) {
+      r.label.visible = shown;
+      r.label.position.set(focus.x, focus.y + (r.walking ? 3.2 : 7 + PLANES[r.type].length * 0.2), focus.z);
+      const size = Math.max(3, camera.position.distanceTo(focus) * 0.03);       // Bigger when far away, so you can still read it
+      r.label.scale.set(size * 2, size, 1);
+    }
+  }
+}
+
+// ---- Sending where we are ----
+function round(n, places) { const m = Math.pow(10, places); return Math.round(n * m) / m; }
+function myState() {
+  const g = jetParts.group, p = g.position, q = g.quaternion, pp = person.group.position;
+  return { t: 's', i: online.myIndex, ty: planeType,
+           v: [round(p.x, 2), round(p.y, 2), round(p.z, 2), round(q.x, 3), round(q.y, 3), round(q.z, 3), round(q.w, 3), g.visible ? 1 : 0],
+           w: person.group.visible ? [round(pp.x, 2), round(pp.y, 2), round(pp.z, 2), round(me.heading, 3)] : null };
+}
+function sendTo(conn, data) { try { if (conn && conn.open) conn.send(data); } catch (e) {} }
+
+function updateOnline(dt) {
+  online.time += dt;
+  if (!online.role) return;
+  online.sendTimer += dt;
+  if (online.sendTimer < 0.1) return;
+  online.sendTimer = 0;
+  const state = myState();
+  if (online.role === 'host') { for (const k in online.guests) sendTo(online.guests[k], state); }
+  else sendTo(online.hostConn, state);
+}
+
+// ---- Starting, joining and leaving ----
+function leaveGame(why) {
+  if (online.joinTimer) { clearTimeout(online.joinTimer); online.joinTimer = null; }
+  try { if (online.hostConn) online.hostConn.close(); } catch (e) {}
+  for (const k in online.guests) { try { online.guests[k].close(); } catch (e) {} }
+  try { if (online.peer) online.peer.destroy(); } catch (e) {}
+  for (const k in online.remotes) removeRemote(Number(k));
+  online.peer = null; online.role = null; online.code = ''; online.myIndex = 0; online.hostConn = null; online.guests = {};
+  person.shirt.color.setHex(0x3366ff);                           // Back to the normal blue shirt
+  updateOnlineUI();
+  say(why || '');
+}
+function fail(text) { leaveGame(); say(text); }
+
+function makeCode() { let c = ''; for (let i = 0; i < 4; i++) c += codeLetters[Math.floor(Math.random() * codeLetters.length)]; return c; }
+
+function hostGame(tries) {
+  if (online.role || (tries === 0 && online.peer)) return;       // (already starting a game)
+  if (typeof Peer === 'undefined') { say("Can't reach the connection tool. Check the internet and reload. 🌐"); return; }
+  const code = makeCode();
+  say('Making your game...');
+  let peer;
+  try { peer = new Peer('jetisland-' + code); } catch (e) { say("This device can't play together. 😕"); return; }
+  online.peer = peer;
+  peer.on('open', function () {
+    online.role = 'host'; online.code = code; online.myIndex = 0; online.guests = {};
+    person.shirt.color.setHex(playerColors[0]);
+    updateOnlineUI();
+    say('Tell your friends this code. Up to 5 can play! 🎉');
+  });
+  peer.on('connection', function (conn) {
+    if (conn.open) onGuestConnected(conn); else conn.on('open', function () { onGuestConnected(conn); });
+  });
+  peer.on('disconnected', function () { try { peer.reconnect(); } catch (e) {} });
+  peer.on('error', function (err) {
+    if (err && err.type === 'unavailable-id' && !online.role && tries < 6) { online.peer = null; try { peer.destroy(); } catch (e) {} hostGame(tries + 1); return; }
+    if (!online.role) fail('Could not start a game (' + ((err && err.type) || 'error') + '). Check the internet. 🌐');
+  });
+}
+
+function onGuestConnected(conn) {
+  let idx = 1;
+  while (idx < maxPlayers && online.guests[idx]) idx++;
+  if (idx >= maxPlayers) {                                         // Already 5 players
+    sendTo(conn, { t: 'full' });
+    setTimeout(function () { try { conn.close(); } catch (e) {} }, 400);
+    return;
+  }
+  conn._idx = idx;
+  online.guests[idx] = conn;
+  sendTo(conn, { t: 'welcome', you: idx });
+  conn.on('data', function (d) {
+    const s = readState(d);
+    if (!s) return;
+    applyRemoteState(idx, s);                                      // (we decide who they are, not them)
+    const out = { t: 's', i: idx, ty: s.ty, v: s.v, w: s.w };
+    for (const k in online.guests) if (Number(k) !== idx) sendTo(online.guests[k], out);   // Pass it on to everybody else
+  });
+  const gone = function () {
+    if (online.guests[idx] !== conn) return;
+    delete online.guests[idx];
+    removeRemote(idx);
+    for (const k in online.guests) sendTo(online.guests[k], { t: 'left', i: idx });
+    updateOnlineUI();
+    showMessage(playerDots[idx] + ' Player ' + (idx + 1) + ' left', 2.5);
+  };
+  conn.on('close', gone);
+  conn.on('error', gone);
+  updateOnlineUI();
+}
+
+function joinGame(text) {
+  if (online.role || online.peer) return;                         // (already joining a game)
+  const code = String(text || '').trim().toUpperCase();
+  if (!/^[A-Z2-9]{4}$/.test(code)) { say('Type the 4-letter code first. ✏️'); return; }
+  if (typeof Peer === 'undefined') { say("Can't reach the connection tool. Check the internet and reload. 🌐"); return; }
+  say('Joining...');
+  let peer;
+  try { peer = new Peer(); } catch (e) { say("This device can't play together. 😕"); return; }
+  online.peer = peer;
+  online.joinTimer = setTimeout(function () { fail("Couldn't reach that game. Check the code and the internet. 🌐"); }, 15000);
+  peer.on('open', function () {
+    const conn = peer.connect('jetisland-' + code, { reliable: true, serialization: 'json' });
+    conn.on('data', function (d) { onGuestData(conn, code, d); });
+    const lost = function () { if (online.hostConn === conn) leaveGame('The host left the game. 👋'); };
+    conn.on('close', lost);
+    conn.on('error', lost);
+    online.hostConn = conn;
+  });
+  peer.on('error', function (err) {
+    if (err && err.type === 'peer-unavailable') fail('No game with that code. Check it and try again. 🔎');
+    else if (!online.role) fail('Could not join (' + ((err && err.type) || 'error') + '). Check the internet. 🌐');
+  });
+}
+
+function onGuestData(conn, code, d) {
+  if (!d || typeof d !== 'object') return;
+  if (d.t === 'welcome') {
+    if (!Number.isInteger(d.you) || d.you < 1 || d.you >= maxPlayers) return;
+    if (online.joinTimer) { clearTimeout(online.joinTimer); online.joinTimer = null; }
+    online.role = 'guest'; online.code = code; online.myIndex = d.you;
+    person.shirt.color.setHex(playerColors[d.you]);
+    updateOnlineUI();
+    say('You are ' + playerDots[d.you] + ' Player ' + (d.you + 1) + '. Have fun! 🎉');
+    mpPanel.classList.add('hidden');
+  } else if (d.t === 'full') {
+    fail('That game is full (5 players). 😕');
+  } else if (d.t === 'left') {
+    if (Number.isInteger(d.i) && d.i >= 0 && d.i < maxPlayers) removeRemote(d.i);
+  } else if (d.t === 's' && online.role === 'guest') {
+    if (!Number.isInteger(d.i) || d.i < 0 || d.i >= maxPlayers || d.i === online.myIndex) return;
+    const s = readState(d);
+    if (s) applyRemoteState(d.i, s);
+  }
+}
+
+// ===================================================================================
 // 11. THE GAME LOOP: runs about 60 times every second
 // ===================================================================================
 let last = performance.now();
@@ -2418,6 +2722,8 @@ function frame(now) {
   updateShells(dt);
   updateBlasts(dt);
   updateTargets(dt);
+  updateOnline(dt);
+  updateRemotes(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   travelBtn.classList.toggle('hidden', mode !== 'walk');
   travelBtn.textContent = place === 'carrier' ? '🏝️ Go to island' : '🚢 Go to carrier';
