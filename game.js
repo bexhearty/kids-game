@@ -97,8 +97,20 @@ groundGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 groundGeo.computeVertexNormals();
 scene.add(new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ vertexColors: true })));
 
+// The aircraft carrier floats out at sea. Its deck is flat and counts as "ground", so you can land and walk on it.
+const carrier = { x: -840, z: 2000, halfLength: 160, halfWidth: 35, deck: 18, towerHeight: 20 };
+// How high the carrier is at a spot (x, z), or null if the spot is not on the carrier.
+function carrierHeight(x, z) {
+  const dx = x - carrier.x, dz = z - carrier.z;
+  if (Math.abs(dz) > carrier.halfLength || Math.abs(dx) > carrier.halfWidth) return null;
+  if (dx > 22 && dz > -5 && dz < 25) return carrier.deck + carrier.towerHeight;   // The control tower is solid
+  return carrier.deck;
+}
+
 // Find the ground height anywhere, by blending the 4 nearest grid corners.
 function groundHeight(x, z) {
+  const onShip = carrierHeight(x, z);
+  if (onShip !== null) return onShip;
   const gx = (x + worldSize / 2) / cellSize, gz = (z + worldSize / 2) / cellSize;
   if (gx < 0 || gz < 0 || gx >= gridCells || gz >= gridCells) return -14; // Far out at sea
   const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
@@ -234,6 +246,46 @@ for (let c = 0; c < 55; c++) {
     scene.add(puff);
   }
 }
+
+// ===================================================================================
+// 3b. THE AIRCRAFT CARRIER (a big ship with a flat deck you can land on)
+// ===================================================================================
+(function buildCarrier() {
+  const D = carrier.deck, cx = carrier.x, cz = carrier.z;
+  const navy = paint(0x7c8388), deckGrey = paint(0x4b5156), towerGrey = paint(0x8a9096), dark = paint(0x2a2d30);
+  // The hull under the deck: pointy at the front (the front points south, +Z), square at the back
+  const hull = flatPart(mirrorOutline([[0, 165], [10, 145], [18, 110], [22, 60], [22, -150], [16, -162], [0, -162]]), D - 2 + 8, navy);
+  hull.position.set(cx, -8, cz);
+  scene.add(hull);
+  // The flat deck on top (wider than the hull, like a real carrier)
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(carrier.halfWidth * 2, 2, carrier.halfLength * 2), deckGrey);
+  slab.position.set(cx, D - 1, cz);
+  scene.add(slab);
+  // Paint on the deck: edge lines, a dashed middle line, and a landing circle with an H for helicopters
+  const paintY = D + 0.06;
+  [-1, 1].forEach(function (side) { flatPaint(0.8, 300, 0xe8d44a, cx + side * 32.5, cz, paintY); });
+  for (let z = -140; z <= 140; z += 24) flatPaint(0.7, 12, 0xffffff, cx - 4, cz + z, paintY);
+  const pad = new THREE.Mesh(new THREE.RingGeometry(8, 9.2, 40), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+  pad.rotation.x = -Math.PI / 2;
+  pad.position.set(cx - 16, paintY, cz + 105);
+  scene.add(pad);
+  flatPaint(1.3, 10, 0xffffff, cx - 19, cz + 105, paintY);
+  flatPaint(1.3, 10, 0xffffff, cx - 13, cz + 105, paintY);
+  flatPaint(6, 1.3, 0xffffff, cx - 16, cz + 105, paintY);
+  // The control tower, with a bridge, a mast and a radar
+  const base = box(12, carrier.towerHeight - 4, 30, 0x8a9096, cx + 28.5, D + (carrier.towerHeight - 4) / 2, cz + 10);
+  const bridge = box(14, 4, 24, 0x8a9096, cx + 27.5, D + carrier.towerHeight - 2, cz + 10);
+  const windows = box(14.2, 1.4, 22, 0x1d2b36, cx + 27.5, D + carrier.towerHeight - 2, cz + 10);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 14, 8), dark);
+  mast.position.set(cx + 28.5, D + carrier.towerHeight + 7, cz + 14);
+  scene.add(mast);
+  const radar = new THREE.Mesh(new THREE.BoxGeometry(0.6, 3, 9), dark);
+  radar.position.set(cx + 28.5, D + carrier.towerHeight + 12, cz + 8);
+  scene.add(radar);
+  // Two lifts (big square hatches in the deck)
+  flatPaint(14, 20, 0x3a3f44, cx + 2, cz - 70, paintY);
+  flatPaint(14, 20, 0x3a3f44, cx + 2, cz + 55, paintY);
+})();
 
 // ===================================================================================
 // 4. YOU! (the person)
@@ -1414,7 +1466,8 @@ function updateWalking(dt) {
   const jp = jetParts.group.position;
   const newDist = Math.hypot(nx - jp.x, nz - jp.z), oldDist = Math.hypot(p.x - jp.x, p.z - jp.z);
   const intoJet = newDist < plane.bump && newDist < oldDist;
-  if (groundHeight(nx, nz) > 0.3 && !intoJet && !hangarBlocks(p.x, p.z, nx, nz)) { p.x = nx; p.z = nz; }
+  const stepUp = groundHeight(nx, nz) - groundHeight(p.x, p.z);        // Walls (like the carrier's tower) are too tall to climb
+  if (groundHeight(nx, nz) > 0.3 && stepUp < 3 && !intoJet && !hangarBlocks(p.x, p.z, nx, nz)) { p.x = nx; p.z = nz; }
 
   // Jumping and falling
   const floor = groundHeight(p.x, p.z);
@@ -1495,7 +1548,7 @@ function updateFlying(dt) {
 
   if (jet.onGround) {
     // ---- Rolling along the ground ----
-    if (jet.throttle < 0.05) jet.speed -= 6 * dt;   // Brakes when the engine is idle
+    if (jet.throttle < 0.05) jet.speed -= (carrierHeight(p.x, p.z) !== null ? 30 : 6) * dt;   // Brakes when the engine is idle (much stronger on the carrier: catch wires!)
     jet.speed = Math.max(0, jet.speed - 0.3 * dt);
     // Steer with the nose wheel (you need to be moving to turn)
     jet.heading -= (rollIn + yawIn) * 0.6 * Math.min(1, jet.speed / 5) * dt;
@@ -1512,7 +1565,10 @@ function updateFlying(dt) {
     // Rolled into the sea, or onto a steep hill too fast? Crash!
     const bumpy = Math.abs(groundHeight(p.x + 8, p.z) - groundHeight(p.x - 8, p.z)) + Math.abs(groundHeight(p.x, p.z + 8) - groundHeight(p.x, p.z - 8));
     if (floor < 0.3) return crash('Splash! 🌊', true);
-    if (bumpy > 4 && jet.speed > 20) return crash('Bumped into a hill! 💥', false);
+    if (bumpy > 4 && jet.speed > 20) {
+      const nearShip = Math.abs(p.x - carrier.x) < carrier.halfWidth + 12 && Math.abs(p.z - carrier.z) < carrier.halfLength + 12;
+      return crash(nearShip ? 'Off the edge of the ship! 🚢' : 'Bumped into a hill! 💥', false);
+    }
 
     // Nose up and fast enough? Take off!
     if (jet.groundPitch > 0.12 && jet.speed > plane.takeoff) {
@@ -1573,7 +1629,7 @@ function updateFlying(dt) {
       jet.groundPitch = Math.max(0, pitchUp);
       jet.speed *= Math.cos(pitchUp);
       p.y = floor + jetGearHeight;
-      showMessage('Nice landing! 🛬', 2.5);
+      showMessage(carrierHeight(p.x, p.z) !== null ? 'Landed on the carrier! 🚢 Throttle to zero to stop!' : 'Nice landing! 🛬', 2.5);
       sfx.land();
     }
   }
@@ -2180,5 +2236,6 @@ window.addEventListener('resize', function () {
 
 showPreview();
 markChosen();
+showMessage('Find the aircraft carrier 🚢 to the south-west!', 5);
 camera.position.set(-13 + Math.sin(me.heading) * 7, runwayHeight + 3.2, 767 + Math.cos(me.heading) * 7);
 requestAnimationFrame(frame);
