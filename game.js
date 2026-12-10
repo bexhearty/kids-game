@@ -1050,6 +1050,7 @@ window.addEventListener('keydown', function (e) {
     if (e.code === 'Space') { jump(); dropBomb(); fireShell(); }   // Space jumps when walking, drops a bomb when flying, and fires the tank gun when driving
     if (e.code === 'KeyF') { dropBomb(); fireShell(); }
     if (e.code === 'KeyM') fireMissile();
+    if (e.code === 'KeyL') toggleLock();
   }
   keys[e.code] = true;
   if (e.code.indexOf('Arrow') === 0 || e.code === 'Space') e.preventDefault(); // Don't scroll the page
@@ -1103,6 +1104,8 @@ jumpBtn.addEventListener('pointerdown', function (e) { jump(); e.preventDefault(
 viewBtn.addEventListener('pointerdown', function (e) { toggleView(); e.preventDefault(); });
 const switchBtn = document.getElementById('switchBtn');
 switchBtn.addEventListener('pointerdown', function (e) { if (canSwitch()) switchOpen = !switchOpen; e.preventDefault(); });
+const lockBtn = document.getElementById('lockBtn');
+lockBtn.addEventListener('pointerdown', function (e) { toggleLock(); e.preventDefault(); });
 const travelBtn = document.getElementById('travel');
 travelBtn.addEventListener('pointerdown', function (e) { travel(); e.preventDefault(); });
 const bombBtn = document.getElementById('bomb');
@@ -1268,7 +1271,7 @@ function dropBomb() {
   bomb.quaternion.copy(g.quaternion);
   scene.add(bomb);
   const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion).multiplyScalar(jet.speed);  // It keeps going forward, like the plane
-  bombs.push({ mesh: bomb, vel: forward, age: 0 });
+  bombs.push({ mesh: bomb, vel: forward, age: 0, home: lock.target });
   sendShot('d', bomb.position, forward);
   sfx.drop();
 }
@@ -1278,6 +1281,7 @@ function updateBombs(dt) {
   for (let i = bombs.length - 1; i >= 0; i--) {
     const b = bombs[i], p = b.mesh.position;
     b.vel.y -= bombGravity * dt;
+    steerShot(b.vel, p, b.home, 'd', dt);
     const ox = p.x, oy = p.y, oz = p.z;
     p.addScaledVector(b.vel, dt);
     b.age += dt;
@@ -1329,7 +1333,7 @@ function fireMissile() {
   m.quaternion.copy(g.quaternion);
   m.position.copy(g.position).addScaledVector(nose, plane.length * 0.5 + 4);
   scene.add(m);
-  missiles.push({ mesh: m, vel: nose.multiplyScalar(missileSpeed + jet.speed), age: 0 });
+  missiles.push({ mesh: m, vel: nose.multiplyScalar(missileSpeed + jet.speed), age: 0, home: lock.target });
   sendShot('m', m.position, missiles[missiles.length - 1].vel);
   sfx.rocket();
 }
@@ -1338,6 +1342,7 @@ function updateMissiles(dt) {
   missileWait -= dt;
   for (let i = missiles.length - 1; i >= 0; i--) {
     const b = missiles[i], p = b.mesh.position;
+    if (steerShot(b.vel, p, b.home, 'm', dt)) b.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), b.vel.clone().normalize());   // (the nose turns to follow)
     const ox = p.x, oy = p.y, oz = p.z;
     p.addScaledVector(b.vel, dt);
     b.age += dt;
@@ -1508,7 +1513,7 @@ function shootBullet() {
     .multiplyScalar(bulletSpeed + jet.speed);
   bullet.lookAt(bullet.position.clone().add(vel));
   scene.add(bullet);
-  bullets.push({ mesh: bullet, vel: vel, age: 0 });
+  bullets.push({ mesh: bullet, vel: vel, age: 0, home: lock.target });
   sendShot('u', bullet.position, vel);
   sfx.gun();
 }
@@ -1537,6 +1542,7 @@ function updateBullets(dt) {
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i], p = b.mesh.position;
     b.vel.y -= bulletGravity * dt;
+    steerShot(b.vel, p, b.home, 'u', dt);
     const ox = p.x, oy = p.y, oz = p.z;
     p.addScaledVector(b.vel, dt);
     b.age += dt;
@@ -1574,7 +1580,7 @@ function fireShell() {
   shell.position.copy(muzzle);
   shell.lookAt(muzzle.clone().add(dir));
   scene.add(shell);
-  shells.push({ mesh: shell, vel: dir.clone().multiplyScalar(shellSpeed), age: 0 });
+  shells.push({ mesh: shell, vel: dir.clone().multiplyScalar(shellSpeed), age: 0, home: lock.target });
   sendShot('s', muzzle, shells[shells.length - 1].vel);
   // A flash of fire at the end of the gun
   const flash = new THREE.Mesh(blastShape, new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0.9 }));
@@ -1590,6 +1596,7 @@ function updateShells(dt) {
   for (let i = shells.length - 1; i >= 0; i--) {
     const b = shells[i], p = b.mesh.position;
     b.vel.y -= shellGravity * dt;
+    steerShot(b.vel, p, b.home, 's', dt);
     const ox = p.x, oy = p.y, oz = p.z;
     p.addScaledVector(b.vel, dt);
     b.age += dt;
@@ -2811,11 +2818,13 @@ function hitPlayers(ox, oy, oz, x, y, z, skip) {
 function sendShot(kind, pos, vel) {
   if (!online.role) return;
   const msg = { t: 'f', i: online.myIndex, k: kind, p: [round(pos.x, 1), round(pos.y, 1), round(pos.z, 1)], v: [round(vel.x, 1), round(vel.y, 1), round(vel.z, 1)] };
+  if (lock.target !== null) msg.h = lock.target;                    // (who it is chasing)
   if (online.role === 'host') { for (const k in online.guests) sendTo(online.guests[k], msg); }
   else sendTo(online.hostConn, msg);
 }
 function relayShot(from, f) {                                      // (the host passes a guest's shot on to the other guests)
   const msg = { t: 'f', i: from, k: f.k, p: f.p, v: f.v };
+  if (f.h !== null) msg.h = f.h;
   for (const k in online.guests) if (Number(k) !== from) sendTo(online.guests[k], msg);
 }
 function readShot(d) {
@@ -2823,7 +2832,8 @@ function readShot(d) {
   if (!Array.isArray(d.p) || d.p.length !== 3 || !d.p.every(goodNumber)) return null;
   if (!Array.isArray(d.v) || d.v.length !== 3 || !d.v.every(goodNumber)) return null;
   if (Math.hypot(d.v[0], d.v[1], d.v[2]) > 1000) return null;       // Nothing flies that fast
-  return { k: d.k, p: d.p.slice(), v: d.v.slice() };
+  const h = Number.isInteger(d.h) && d.h >= 0 && d.h < maxPlayers ? d.h : null;     // Who it chases (or nobody)
+  return { k: d.k, p: d.p.slice(), v: d.v.slice(), h: h };
 }
 
 function spawnRemoteShot(from, f) {
@@ -2833,7 +2843,8 @@ function spawnRemoteShot(from, f) {
   const vel = new THREE.Vector3(f.v[0], f.v[1], f.v[2]);
   if (vel.lengthSq() > 0) mesh.lookAt(mesh.position.clone().add(vel));
   scene.add(mesh);
-  remoteShots.push({ mesh: mesh, vel: vel, kind: f.k, from: from, age: 0 });
+  remoteShots.push({ mesh: mesh, vel: vel, kind: f.k, from: from, age: 0, home: f.h === from ? null : f.h });
+  if (f.h === online.myIndex && f.k !== 'u') showMessage('⚠️ Something is chasing you!', 1.5);
   if (f.k === 'u') return;
   const dist = Math.hypot(f.p[0] - camera.position.x, f.p[2] - camera.position.z);      // Hear it, quieter when far away
   if (dist < 400) { if (f.k === 'm') sfx.rocket(); else if (f.k === 's') sfx.cannon(); else sfx.drop(); }
@@ -2843,6 +2854,7 @@ function updateRemoteShots(dt) {
   for (let i = remoteShots.length - 1; i >= 0; i--) {
     const b = remoteShots[i], p = b.mesh.position, kind = shotKinds[b.kind];
     b.vel.y -= kind.grav * dt;
+    if (steerShot(b.vel, p, b.home, b.kind, dt) && b.kind === 'm') b.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), b.vel.clone().normalize());
     const ox = p.x, oy = p.y, oz = p.z;
     p.addScaledVector(b.vel, dt);
     b.age += dt;
@@ -2873,6 +2885,91 @@ function updateRemoteShots(dt) {
   }
 }
 function clearRemoteShots() { remoteShots.forEach(function (b) { scene.remove(b.mesh); }); remoteShots.length = 0; }
+
+// ---- Lock on! Press L (or tap 🎯 Lock) while an opponent is in front of you. Every shot you fire then chases them. ----
+const lock = { target: null, marker: null };
+const lockRange = 2500;                      // How far away you can lock on (meters)
+const lockCone = 0.6;                        // How far off-center they can be (about 35 degrees)
+const homeTurn = { u: 1.8, d: 1.4, m: 3.5, s: 1.6 };    // How fast each kind of shot can turn (radians per second): missiles turn best
+const homeMinSpeed = { d: 90 };              // A chasing bomb gets pushed along so it can reach them
+
+// Where is player number "idx" right now? (For chasing.) Gives a Vector3, or null if they aren't here.
+function targetPos(idx) {
+  if (idx === null || idx === undefined) return null;
+  let zone = null;
+  if (online.role && idx === online.myIndex) zone = myHitZone();
+  else if (online.remotes[idx]) zone = hitZone(online.remotes[idx]);
+  return zone ? new THREE.Vector3(zone.p.x, zone.p.y + zone.y, zone.p.z) : null;
+}
+
+// Turn a shot's speed a little toward its target. Gives back true if it is chasing.
+function steerShot(vel, pos, idx, kind, dt) {
+  if (idx === null || idx === undefined) return false;
+  const t = targetPos(idx);
+  const speed = vel.length();
+  if (!t || speed < 1) return false;
+  const want = t.sub(pos);
+  if (want.lengthSq() < 1) return false;
+  want.normalize();
+  const dir = vel.clone().multiplyScalar(1 / speed);
+  const ang = dir.angleTo(want);
+  if (ang > 1.8) return false;                                     // It already flew past them: no U-turns
+  if (ang > 1e-4) dir.lerp(want, Math.min(1, homeTurn[kind] * dt / ang)).normalize();
+  vel.copy(dir.multiplyScalar(Math.max(speed, homeMinSpeed[kind] || 0)));
+  return true;
+}
+
+function toggleLock() {
+  if (lock.target !== null) { lock.target = null; showMessage('Lock off', 1); return; }
+  if (!online.role) { showMessage('Lock on needs other players! 🌐', 2); return; }
+  if (mode !== 'fly' && mode !== 'drive') return;
+  const g = jetParts.group;
+  const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion);
+  let best = null, bestAngle = lockCone;
+  for (const k in online.remotes) {
+    const t = targetPos(Number(k));
+    if (!t) continue;
+    const to = t.sub(g.position), dist = to.length();
+    if (dist > lockRange || dist < 1) continue;
+    const ang = nose.angleTo(to.normalize());
+    if (ang < bestAngle) { bestAngle = ang; best = Number(k); }
+  }
+  if (best === null) { showMessage('Nobody in front of you 🎯', 1.5); return; }
+  lock.target = best;
+  sfx.clunk();
+  showMessage('🎯 Locked on ' + playerDots[best] + ' Player ' + (best + 1) + '!', 1.5);
+}
+
+function updateLock(dt) {
+  if (lock.target !== null) {
+    const t = targetPos(lock.target);
+    if (!t || (mode !== 'fly' && mode !== 'drive') || t.distanceTo(jetParts.group.position) > lockRange * 1.5) {
+      lock.target = null;
+      if (mode === 'fly' || mode === 'drive') showMessage('Lost them 👀', 1.5);
+    }
+  }
+  lockBtn.classList.toggle('hidden', !online.role || (mode !== 'fly' && mode !== 'drive'));
+  lockBtn.textContent = lock.target !== null ? '🎯 Locked ' + playerDots[lock.target] : '🎯 Lock';
+  if (!lock.marker) {                                              // A red box that sits on whoever you locked
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const c = canvas.getContext('2d');
+      c.strokeStyle = '#ff2a2a'; c.lineWidth = 6;
+      c.strokeRect(6, 6, 52, 52);
+      lock.marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthTest: false }));
+      lock.marker.visible = false;
+      scene.add(lock.marker);
+    } catch (e) { lock.marker = { visible: false, position: new THREE.Vector3(), scale: new THREE.Vector3() }; }
+  }
+  const at = lock.target !== null ? targetPos(lock.target) : null;
+  lock.marker.visible = !!at;
+  if (at) {
+    lock.marker.position.copy(at);
+    const size = Math.max(8, camera.position.distanceTo(at) * 0.06);
+    lock.marker.scale.set(size, size, 1);
+  }
+}
 
 // ---- Health ----
 function refillHealth() { health = maxHealth; safeTime = 2; healWait = 0; }
@@ -2941,6 +3038,7 @@ function frame(now) {
   updateOnline(dt);
   updateRemotes(dt);
   updateRemoteShots(dt);
+  updateLock(dt);
   updateHealth(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   travelBtn.classList.toggle('hidden', mode !== 'walk');
