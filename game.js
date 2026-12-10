@@ -1240,6 +1240,7 @@ function dropBomb() {
   scene.add(bomb);
   const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion).multiplyScalar(jet.speed);  // It keeps going forward, like the plane
   bombs.push({ mesh: bomb, vel: forward, age: 0 });
+  sendShot('d', bomb.position, forward);
   sfx.drop();
 }
 
@@ -1254,8 +1255,9 @@ function updateBombs(dt) {
     b.mesh.lookAt(p.x + b.vel.x, p.y + b.vel.y, p.z + b.vel.z);   // The nose tips down as it falls
     const hitThing = hitTarget(ox, oy, oz, p.x, p.y, p.z);
     const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
-    if (hitThing || hitGround) {
-      explode(p.x, p.z, true);
+    const hitPlayer = hitPlayers(ox, oy, oz, p.x, p.y, p.z, -1);
+    if (hitThing || hitGround || hitPlayer) {
+      if (hitPlayer) explode(hitPlayer.x, hitPlayer.z, true, hitPlayer.y); else explode(p.x, p.z, true);
       blastTargets(p.x, p.z, bombBlast);                          // Knock down every tower close by
       scene.remove(b.mesh);
       bombs.splice(i, 1);
@@ -1299,6 +1301,7 @@ function fireMissile() {
   m.position.copy(g.position).addScaledVector(nose, plane.length * 0.5 + 4);
   scene.add(m);
   missiles.push({ mesh: m, vel: nose.multiplyScalar(missileSpeed + jet.speed), age: 0 });
+  sendShot('m', m.position, missiles[missiles.length - 1].vel);
   sfx.rocket();
 }
 
@@ -1311,6 +1314,8 @@ function updateMissiles(dt) {
     b.age += dt;
     const hitThing = hitTarget(ox, oy, oz, p.x, p.y, p.z);
     if (hitThing) { knockDown(hitThing); scene.remove(b.mesh); missiles.splice(i, 1); continue; }
+    const hitPlayer = hitPlayers(ox, oy, oz, p.x, p.y, p.z, -1);
+    if (hitPlayer) { explode(hitPlayer.x, hitPlayer.z, true, hitPlayer.y); scene.remove(b.mesh); missiles.splice(i, 1); continue; }
     const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
     if (hitGround || b.age > 8) {            // It landed (or flew too far): take it away
       if (hitGround) explode(p.x, p.z, true);
@@ -1324,10 +1329,10 @@ function updateMissiles(dt) {
 const blasts = [];
 const blastShape = new THREE.SphereGeometry(1, 10, 8);
 
-function explode(x, z, big) {
+function explode(x, z, big, atY) {
   const ground = groundHeight(x, z);
-  const splash = ground < 0.3;                       // Landed in the sea?
-  const y = Math.max(0, ground) + 0.5;
+  const splash = atY === undefined && ground < 0.3;                       // Landed in the sea?
+  const y = atY !== undefined ? atY : Math.max(0, ground) + 0.5;
   const size = big ? 2 : 1;                          // Missiles make a bigger boom
   const bits = [];
   if (!splash) bits.push({ color: 0xff7a20, grow: 9 * size, rise: 1, life: 0.5, opacity: 0.95, spread: 0 });  // fireball
@@ -1475,6 +1480,7 @@ function shootBullet() {
   bullet.lookAt(bullet.position.clone().add(vel));
   scene.add(bullet);
   bullets.push({ mesh: bullet, vel: vel, age: 0 });
+  sendShot('u', bullet.position, vel);
   sfx.gun();
 }
 
@@ -1507,6 +1513,8 @@ function updateBullets(dt) {
     b.age += dt;
     const hitThing = hitTarget(ox, oy, oz, p.x, p.y, p.z);
     if (hitThing) { knockDown(hitThing); scene.remove(b.mesh); bullets.splice(i, 1); continue; }
+    const hitPlayer = hitPlayers(ox, oy, oz, p.x, p.y, p.z, -1);
+    if (hitPlayer) { spark(hitPlayer.x, hitPlayer.y, hitPlayer.z); scene.remove(b.mesh); bullets.splice(i, 1); continue; }
     const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
     if (hitGround || b.age > 3) {              // It landed (or flew too far): take it away
       if (hitGround) dust(p.x, p.z);
@@ -1538,6 +1546,7 @@ function fireShell() {
   shell.lookAt(muzzle.clone().add(dir));
   scene.add(shell);
   shells.push({ mesh: shell, vel: dir.clone().multiplyScalar(shellSpeed), age: 0 });
+  sendShot('s', muzzle, shells[shells.length - 1].vel);
   // A flash of fire at the end of the gun
   const flash = new THREE.Mesh(blastShape, new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0.9 }));
   flash.position.copy(muzzle);
@@ -1558,8 +1567,9 @@ function updateShells(dt) {
     b.mesh.lookAt(p.x + b.vel.x, p.y + b.vel.y, p.z + b.vel.z);
     const hitThing = hitTarget(ox, oy, oz, p.x, p.y, p.z);
     const hitGround = p.y < Math.max(0, groundHeight(p.x, p.z));
-    if (hitThing || hitGround) {
-      explode(p.x, p.z, true);
+    const hitPlayer = hitPlayers(ox, oy, oz, p.x, p.y, p.z, -1);
+    if (hitThing || hitGround || hitPlayer) {
+      if (hitPlayer) explode(hitPlayer.x, hitPlayer.z, true, hitPlayer.y); else explode(p.x, p.z, true);
       blastTargets(p.x, p.z, shellBlast);
       scene.remove(b.mesh);
       shells.splice(i, 1);
@@ -2078,8 +2088,9 @@ function updateCrash(dt) {
     boom.forEach(function (b) { scene.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); });
     boom.length = 0;
     parkJet();
-    mode = 'fly';
+    mode = plane.vehicle || plane.boat ? 'drive' : 'fly';
     jet.view = 'cockpit';
+    refillHealth();
     showMessage('Try again! ✈️', 1.5);
   }
 }
@@ -2584,6 +2595,7 @@ function leaveGame(why) {
   for (const k in online.guests) { try { online.guests[k].close(); } catch (e) {} }
   try { if (online.peer) online.peer.destroy(); } catch (e) {}
   for (const k in online.remotes) removeRemote(Number(k));
+  clearRemoteShots();
   online.peer = null; online.role = null; online.code = ''; online.myIndex = 0; online.hostConn = null; online.guests = {};
   person.shirt.color.setHex(0x3366ff);                           // Back to the normal blue shirt
   updateOnlineUI();
@@ -2629,6 +2641,11 @@ function onGuestConnected(conn) {
   online.guests[idx] = conn;
   sendTo(conn, { t: 'welcome', you: idx });
   conn.on('data', function (d) {
+    if (d && d.t === 'f') {                                        // A shot from this player
+      const f = readShot(d);
+      if (f) { spawnRemoteShot(idx, f); relayShot(idx, f); }
+      return;
+    }
     const s = readState(d);
     if (!s) return;
     applyRemoteState(idx, s);                                      // (we decide who they are, not them)
@@ -2686,11 +2703,179 @@ function onGuestData(conn, code, d) {
     fail('That game is full (5 players). 😕');
   } else if (d.t === 'left') {
     if (Number.isInteger(d.i) && d.i >= 0 && d.i < maxPlayers) removeRemote(d.i);
+  } else if (d.t === 'f' && online.role === 'guest') {
+    if (!Number.isInteger(d.i) || d.i < 0 || d.i >= maxPlayers || d.i === online.myIndex) return;
+    const f = readShot(d);
+    if (f) spawnRemoteShot(d.i, f);
   } else if (d.t === 's' && online.role === 'guest') {
     if (!Number.isInteger(d.i) || d.i < 0 || d.i >= maxPlayers || d.i === online.myIndex) return;
     const s = readState(d);
     if (s) applyRemoteState(d.i, s);
   }
+}
+
+// ===================================================================================
+// 10c. SHOOTING EACH OTHER: everybody sees everybody's shots, and shots take away health.
+// When you fire, your device tells the others "a bomb left HERE going THAT way". Each device then flies the
+// shot by itself. Every player's own device decides if THEY got hit (so nobody can cheat to hurt you).
+// ===================================================================================
+const maxHealth = 100;
+let health = maxHealth, hurtFlash = 0, healWait = 0, safeTime = 0;
+// What each shot is like: gravity, how long it flies, damage, and how big its boom is (0 = bullet, only a direct hit hurts)
+const shotKinds = {
+  u: { grav: 6,  life: 3,  damage: 4,  blast: 0 },     // machine gun bullet
+  d: { grav: 25, life: 20, damage: 40, blast: 25 },    // bomb
+  m: { grav: 0,  life: 8,  damage: 45, blast: 16 },    // missile
+  s: { grav: 8,  life: 8,  damage: 35, blast: 12 }     // tank shell
+};
+const remoteShots = [];
+const healthBox = document.getElementById('health'), healthBar = document.getElementById('healthBar'), hurtBox = document.getElementById('hurt');
+
+function shotMesh(kind) {
+  if (kind === 'd') return buildBomb();
+  if (kind === 'm') return buildMissile();
+  if (kind === 's') { const m = new THREE.Mesh(bombShape, bombColor); m.scale.set(0.6, 0.6, 1.6); return m; }
+  return new THREE.Mesh(bulletShape, bulletColor);
+}
+
+// A tiny flash where a bullet hits something
+function spark(x, y, z) {
+  const mesh = new THREE.Mesh(blastShape, new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0.9 }));
+  mesh.position.set(x, y, z);
+  mesh.scale.setScalar(0.3);
+  scene.add(mesh);
+  blasts.push({ mesh: mesh, grow: 6, rise: 0, life: 0.25, age: 0, start: 0.9 });
+}
+
+// Where is a player, and how big is the "hit zone" around them?
+function hitZone(r) {
+  if (r.walking) return { p: r.person.group.position, y: 1, rad: 1.6 };
+  if (r.tv && r.type) return { p: r.vehicle.position, y: 0, rad: Math.max(3, PLANES[r.type].length * 0.4) };
+  return null;
+}
+function myHitZone() {
+  if (mode === 'walk') return { p: person.group.position, y: 1, rad: 1.6 };
+  if (mode === 'fly' || mode === 'drive') return { p: jetParts.group.position, y: 0, rad: Math.max(3, plane.length * 0.4) };
+  return null;
+}
+// Does the line from the old spot to the new spot go through a ball? Gives back the spot, or null.
+function lineHitsBall(ox, oy, oz, x, y, z, cx, cy, cz, rad) {
+  const dx = x - ox, dy = y - oy, dz = z - oz, len2 = dx * dx + dy * dy + dz * dz;
+  let t = len2 > 0 ? ((cx - ox) * dx + (cy - oy) * dy + (cz - oz) * dz) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  const px = ox + dx * t, py = oy + dy * t, pz = oz + dz * t;
+  return Math.hypot(px - cx, py - cy, pz - cz) < rad ? { x: px, y: py, z: pz } : null;
+}
+// Did a shot hit one of the OTHER players (not "skip")? Only for show: they decide for themselves if they lost health.
+function hitPlayers(ox, oy, oz, x, y, z, skip) {
+  for (const k in online.remotes) {
+    if (Number(k) === skip) continue;
+    const zone = hitZone(online.remotes[k]);
+    if (!zone) continue;
+    const hit = lineHitsBall(ox, oy, oz, x, y, z, zone.p.x, zone.p.y + zone.y, zone.p.z, zone.rad);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// ---- Telling the others about my shots ----
+function sendShot(kind, pos, vel) {
+  if (!online.role) return;
+  const msg = { t: 'f', i: online.myIndex, k: kind, p: [round(pos.x, 1), round(pos.y, 1), round(pos.z, 1)], v: [round(vel.x, 1), round(vel.y, 1), round(vel.z, 1)] };
+  if (online.role === 'host') { for (const k in online.guests) sendTo(online.guests[k], msg); }
+  else sendTo(online.hostConn, msg);
+}
+function relayShot(from, f) {                                      // (the host passes a guest's shot on to the other guests)
+  const msg = { t: 'f', i: from, k: f.k, p: f.p, v: f.v };
+  for (const k in online.guests) if (Number(k) !== from) sendTo(online.guests[k], msg);
+}
+function readShot(d) {
+  if (!d || typeof d.k !== 'string' || !Object.prototype.hasOwnProperty.call(shotKinds, d.k)) return null;
+  if (!Array.isArray(d.p) || d.p.length !== 3 || !d.p.every(goodNumber)) return null;
+  if (!Array.isArray(d.v) || d.v.length !== 3 || !d.v.every(goodNumber)) return null;
+  if (Math.hypot(d.v[0], d.v[1], d.v[2]) > 1000) return null;       // Nothing flies that fast
+  return { k: d.k, p: d.p.slice(), v: d.v.slice() };
+}
+
+function spawnRemoteShot(from, f) {
+  if (remoteShots.length >= 150) return;                           // Too many at once: ignore the extras
+  const mesh = shotMesh(f.k);
+  mesh.position.set(f.p[0], f.p[1], f.p[2]);
+  const vel = new THREE.Vector3(f.v[0], f.v[1], f.v[2]);
+  if (vel.lengthSq() > 0) mesh.lookAt(mesh.position.clone().add(vel));
+  scene.add(mesh);
+  remoteShots.push({ mesh: mesh, vel: vel, kind: f.k, from: from, age: 0 });
+  if (f.k === 'u') return;
+  const dist = Math.hypot(f.p[0] - camera.position.x, f.p[2] - camera.position.z);      // Hear it, quieter when far away
+  if (dist < 400) { if (f.k === 'm') sfx.rocket(); else if (f.k === 's') sfx.cannon(); else sfx.drop(); }
+}
+
+function updateRemoteShots(dt) {
+  for (let i = remoteShots.length - 1; i >= 0; i--) {
+    const b = remoteShots[i], p = b.mesh.position, kind = shotKinds[b.kind];
+    b.vel.y -= kind.grav * dt;
+    const ox = p.x, oy = p.y, oz = p.z;
+    p.addScaledVector(b.vel, dt);
+    b.age += dt;
+    if (b.kind !== 'u' && b.kind !== 'm') b.mesh.lookAt(p.x + b.vel.x, p.y + b.vel.y, p.z + b.vel.z);
+    let at = null, hitMe = false;
+    const mine = myHitZone();
+    if (mine && safeTime <= 0) {
+      at = lineHitsBall(ox, oy, oz, p.x, p.y, p.z, mine.p.x, mine.p.y + mine.y, mine.p.z, mine.rad);
+      hitMe = !!at;
+    }
+    if (!at) at = hitPlayers(ox, oy, oz, p.x, p.y, p.z, b.from);      // Hit somebody else? (just for show)
+    const hitGround = !at && p.y < Math.max(0, groundHeight(p.x, p.z));
+    if (at || hitGround) {
+      const x = at ? at.x : p.x, y = at ? at.y : Math.max(0, groundHeight(p.x, p.z)) + 0.5, z = at ? at.z : p.z;
+      if (b.kind === 'u') { if (at) spark(x, y, z); else dust(x, z); }
+      else explode(x, z, true, at ? y : undefined);
+      if (b.kind === 'u') { if (hitMe) hurtMe(kind.damage); }
+      else {
+        const m = myHitZone();                                         // A boom hurts if you are close to it
+        if (m && Math.hypot(x - m.p.x, y - (m.p.y + m.y), z - m.p.z) < kind.blast + m.rad) hurtMe(kind.damage);
+      }
+      scene.remove(b.mesh);
+      remoteShots.splice(i, 1);
+    } else if (b.age > kind.life) {
+      scene.remove(b.mesh);
+      remoteShots.splice(i, 1);
+    }
+  }
+}
+function clearRemoteShots() { remoteShots.forEach(function (b) { scene.remove(b.mesh); }); remoteShots.length = 0; }
+
+// ---- Health ----
+function refillHealth() { health = maxHealth; safeTime = 2; healWait = 0; }
+
+function hurtMe(amount) {
+  if (mode === 'crashed' || safeTime > 0) return;
+  health = Math.max(0, health - amount);
+  hurtFlash = 0.35;
+  healWait = 5;                                                    // Health starts coming back after 5 quiet seconds
+  if (health > 0) return;
+  if (mode === 'walk') {                                           // Knocked out while walking: back to your aircraft
+    showMessage('Knocked out! 💫', 2.5);
+    parkJet();
+    putPersonByAircraft();
+    refillHealth();
+  } else {
+    crash('Shot down! 💥', false);                                 // (you start again after the crash, with full health)
+  }
+}
+
+function updateHealth(dt) {
+  safeTime -= dt;
+  hurtFlash = Math.max(0, hurtFlash - dt);
+  if (!online.role) { healthBox.style.display = 'none'; hurtBox.style.opacity = 0; if (health < maxHealth) health = maxHealth; return; }
+  if (mode !== 'crashed' && health < maxHealth) {
+    healWait -= dt;
+    if (healWait <= 0) health = Math.min(maxHealth, health + 4 * dt);   // Slowly feel better
+  }
+  healthBox.style.display = '';
+  healthBar.style.width = Math.round(health) + '%';
+  healthBar.style.background = health > 60 ? '#3cc46a' : health > 30 ? '#f2c230' : '#e8453c';
+  hurtBox.style.opacity = hurtFlash > 0 ? hurtFlash / 0.35 * 0.5 : 0;
 }
 
 // ===================================================================================
@@ -2724,6 +2909,8 @@ function frame(now) {
   updateTargets(dt);
   updateOnline(dt);
   updateRemotes(dt);
+  updateRemoteShots(dt);
+  updateHealth(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   travelBtn.classList.toggle('hidden', mode !== 'walk');
   travelBtn.textContent = place === 'carrier' ? '🏝️ Go to island' : '🚢 Go to carrier';

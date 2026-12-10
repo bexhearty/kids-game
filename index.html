@@ -64,6 +64,10 @@
             font-size: 18px; padding: 10px 16px; }
     #score { position: fixed; left: calc(16px + env(safe-area-inset-left)); top: calc(76px + env(safe-area-inset-top));
              color: white; font-size: 22px; font-weight: bold; text-shadow: 0 2px 4px rgba(0,0,0,0.8); pointer-events: none; }
+    #health { position: fixed; left: calc(16px + env(safe-area-inset-left)); top: calc(112px + env(safe-area-inset-top));
+              width: 160px; height: 16px; border: 2px solid white; border-radius: 9px; background: rgba(0,0,0,0.5); overflow: hidden; pointer-events: none; }
+    #healthBar { height: 100%; width: 100%; background: #3cc46a; }
+    #hurt { position: fixed; inset: 0; background: radial-gradient(transparent 40%, rgba(255,0,0,0.8)); opacity: 0; pointer-events: none; }
     #hint { position: fixed; left: 0; right: 0; top: calc(14px + env(safe-area-inset-top)); text-align: center;
             color: white; font-size: 20px; font-weight: bold; text-shadow: 0 2px 4px rgba(0,0,0,0.8); pointer-events: none; }
     #message { position: fixed; left: 0; right: 0; top: 38%; text-align: center; color: white; font-size: 44px;
@@ -91,6 +95,8 @@
   <div id="hint"></div>
   <div id="score"></div>
   <div id="message"></div>
+  <div id="health" style="display:none"><div id="healthBar"></div></div>
+  <div id="hurt"></div>
 
   <div id="joy" class="ctrl"><div id="knob"></div></div>
   <div id="throttle" class="ctrl hidden"><div id="throttleFill"></div><div id="abZone">BURNER</div><div id="throttleLabel">0%</div></div>
@@ -124,6 +130,6 @@
 
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=27"></script>
+  <script src="game.js?v=28"></script>
 </body>
 </html>
