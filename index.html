@@ -49,6 +49,8 @@
               font-size: 16px; padding: 8px 14px; }
     #mpBtn { right: calc(16px + env(safe-area-inset-right)); top: calc(76px + env(safe-area-inset-top));
              font-size: 16px; padding: 8px 14px; }
+    #switchBtn { right: calc(16px + env(safe-area-inset-right)); top: calc(136px + env(safe-area-inset-top));
+                 font-size: 16px; padding: 8px 14px; }
     #mpPanel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 420px); box-sizing: border-box;
                z-index: 10; pointer-events: auto; touch-action: auto; background: rgba(15,30,60,0.96); color: white;
                border: 3px solid rgba(255,255,255,0.7); border-radius: 18px; padding: 16px; font-size: 18px; text-align: center; }
@@ -108,6 +110,7 @@
   <button id="view" class="ctrl btn hidden">👁 View</button>
   <button id="travel" class="ctrl btn hidden">🚢 Go to carrier</button>
   <button id="vol" class="ctrl btn">🔊</button>
+  <button id="switchBtn" class="ctrl btn hidden">🔄 Switch</button>
   <button id="mpBtn" class="ctrl btn">🌐 Play together</button>
   <div id="mpPanel" class="hidden">
     <h2>🌐 Play together (up to 5)</h2>
@@ -130,6 +133,6 @@
 
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=28"></script>
+  <script src="game.js?v=29"></script>
 </body>
 </html>

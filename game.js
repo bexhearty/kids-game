@@ -1101,6 +1101,8 @@ const actionBtn = document.getElementById('action'), jumpBtn = document.getEleme
 actionBtn.addEventListener('pointerdown', function (e) { pressAction(); e.preventDefault(); });
 jumpBtn.addEventListener('pointerdown', function (e) { jump(); e.preventDefault(); });
 viewBtn.addEventListener('pointerdown', function (e) { toggleView(); e.preventDefault(); });
+const switchBtn = document.getElementById('switchBtn');
+switchBtn.addEventListener('pointerdown', function (e) { if (canSwitch()) switchOpen = !switchOpen; e.preventDefault(); });
 const travelBtn = document.getElementById('travel');
 travelBtn.addEventListener('pointerdown', function (e) { travel(); e.preventDefault(); });
 const bombBtn = document.getElementById('bomb');
@@ -1143,6 +1145,7 @@ Object.keys(PLANES).forEach(function (type) {
   card.addEventListener('pointerdown', function (e) {
     e.preventDefault();
     if (type === planeType) return;
+    if (mode !== 'walk') { switchVehicle(type); return; }          // (switching while you sit in a vehicle)
     usePlane(type);
     parkJet();
     showPreview();
@@ -1156,6 +1159,32 @@ function markChosen() {
   pickerBox.querySelectorAll('.planeCard').forEach(function (c) { c.classList.toggle('chosen', c.dataset.type === planeType); });
 }
 function showPicker(on) { pickerBox.classList.toggle('hidden', !on); }
+
+// ---- Switch vehicles without walking back: stop, tap 🔄 Switch, pick a new one, and it appears right where you are ----
+let switchOpen = false;
+function canSwitch() { return (mode === 'fly' || mode === 'drive') && actionReady === 'out'; }   // (only when you are stopped)
+function switchVehicle(type) {
+  if (!canSwitch() || type === planeType || !PLANES[type]) return;
+  const wasBoat = !!plane.boat;
+  const x = jetParts.group.position.x, z = jetParts.group.position.z, heading = jet.heading;
+  usePlane(type);
+  parkJet();                                                      // (the usual waiting spot, if we can't use this one)
+  const spot = groundHeight(x, z);
+  const here = wasBoat === !!plane.boat && !plane.boat && spot > 0.5;   // Land vehicles can swap on land; the boat must stay in the water
+  if (here) {
+    jet.heading = heading;
+    jetParts.group.position.set(x, spot + jetGearHeight, z);
+    jetParts.group.quaternion.setFromEuler(new THREE.Euler(0, heading, 0, 'YXZ'));
+  }
+  mode = plane.vehicle ? 'drive' : 'fly';
+  jet.view = plane.heli ? 'chase' : 'cockpit';
+  switchOpen = false;
+  showPicker(false);
+  showPreview();
+  markChosen();
+  sfx.clunk();
+  showMessage(here ? plane.icon + ' Now in the ' + plane.name + '!' : plane.icon + ' The ' + plane.name + ' is waiting ' + (plane.boat ? 'at the dock!' : 'on the runway!'), 2.5);
+}
 
 // ===================================================================================
 // 7. WALKING, GETTING IN AND OUT
@@ -2894,7 +2923,9 @@ function frame(now) {
   // Show only the buttons you can use right now
   throttleBox.classList.toggle('hidden', mode !== 'fly');
   document.getElementById('abZone').style.display = plane.burner ? '' : 'none';
-  if (mode !== 'walk') showPicker(false);
+  if (!canSwitch()) switchOpen = false;
+  switchBtn.classList.toggle('hidden', !canSwitch());
+  if (mode !== 'walk') showPicker(switchOpen);
   viewBtn.classList.toggle('hidden', mode !== 'fly');
   bombBtn.classList.toggle('hidden', mode !== 'fly' && mode !== 'drive');
   bombBtn.textContent = mode === 'drive' ? (plane.boat ? '🔫 Fire' : '💥 Fire') : '💣 Bomb';
