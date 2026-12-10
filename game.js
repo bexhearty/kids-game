@@ -873,6 +873,8 @@ const PLANES = {
 
 let tankPitch = 0, tankRoll = 0;        // How much the tank is tilted by hills
 let heliVy = 0, heliPitch = 0, heliRoll = 0, rotorSpin = 0;   // The helicopter: how fast it goes up, how much it tilts, how fast the rotor spins
+let place = 'island';                  // Where you are: 'island' or 'carrier'
+try { if (localStorage.getItem('jetIslandPlace') === 'carrier') place = 'carrier'; } catch (e) {}
 let planeType = 'f16';
 try { const saved = localStorage.getItem('jetIslandPlane'); if (saved && PLANES[saved]) planeType = saved; } catch (e) {}
 let plane = PLANES[planeType];
@@ -904,6 +906,18 @@ const jet = {
 
 // Park the jet at the south end of the runway, pointing north.
 function parkJet() {
+  if (place === 'carrier') {            // On the carrier, your aircraft waits at the back of the deck, pointing along it
+    jet.speed = 0;
+    jet.throttle = plane.heli ? 0.5 : 0;
+    heliVy = 0; heliPitch = 0; heliRoll = 0; tankPitch = 0; tankRoll = 0;
+    jet.onGround = true;
+    jet.heading = Math.PI;
+    jet.groundPitch = 0;
+    jetParts.group.position.set(carrier.x - 12, carrier.deck + jetGearHeight, carrier.z - 135);
+    jetParts.group.quaternion.setFromEuler(new THREE.Euler(0, Math.PI, 0, 'YXZ'));
+    jetParts.group.visible = true;
+    return;
+  }
   if (plane.vehicle) {                  // A tank waits on the parking area beside the hangar, not on the runway
     jet.speed = 0; jet.throttle = 0; jet.onGround = true; jet.heading = 0; jet.groundPitch = 0;
     tankPitch = 0; tankRoll = 0;
@@ -922,7 +936,17 @@ function parkJet() {
   jetParts.group.quaternion.setFromEuler(new THREE.Euler(0, 0, 0, 'YXZ'));
   jetParts.group.visible = true;
 }
+// Put you on the ground right beside your parked aircraft, facing the same way
+function putPersonByAircraft() {
+  const g = jetParts.group.position, d = plane.bump + 3;
+  person.group.position.set(g.x + d, groundHeight(g.x + d, g.z), g.z);
+  me.heading = jet.heading;
+  me.vy = 0;
+  me.onFloor = true;
+  person.group.visible = true;
+}
 parkJet();
+if (place === 'carrier') putPersonByAircraft();
 
 // ===================================================================================
 // 6. CONTROLS: keyboard, joystick, throttle and buttons
@@ -986,6 +1010,8 @@ const actionBtn = document.getElementById('action'), jumpBtn = document.getEleme
 actionBtn.addEventListener('pointerdown', function (e) { pressAction(); e.preventDefault(); });
 jumpBtn.addEventListener('pointerdown', function (e) { jump(); e.preventDefault(); });
 viewBtn.addEventListener('pointerdown', function (e) { toggleView(); e.preventDefault(); });
+const travelBtn = document.getElementById('travel');
+travelBtn.addEventListener('pointerdown', function (e) { travel(); e.preventDefault(); });
 const bombBtn = document.getElementById('bomb');
 bombBtn.addEventListener('pointerdown', function (e) { dropBomb(); fireShell(); e.preventDefault(); });
 const gunBtn = document.getElementById('gun');          // Hold it down to keep shooting
@@ -1065,6 +1091,20 @@ function pressAction() {
     sfx.clunk();
   }
   actionReady = null;
+}
+
+// Travel between the island and the aircraft carrier. You and your aircraft go together.
+function travel() {
+  if (mode !== 'walk') return;
+  place = place === 'carrier' ? 'island' : 'carrier';
+  try { localStorage.setItem('jetIslandPlace', place); } catch (e) {}
+  parkJet();
+  putPersonByAircraft();
+  const p = person.group.position;
+  camera.position.set(p.x + Math.sin(me.heading) * 7, p.y + 3.2, p.z + Math.cos(me.heading) * 7);   // Jump the camera over too
+  actionReady = null;
+  sfx.clunk();
+  showMessage(place === 'carrier' ? 'Welcome to the carrier! 🚢' : 'Back on the island! 🏝️', 2.5);
 }
 
 function jump() {
@@ -1502,7 +1542,7 @@ function updateWalking(dt) {
   showPicker(inside);
   if (inside) hint.textContent = 'Choose your plane, tank or helicopter! 🛠️';
   else if (nearJet) hint.textContent = '';
-  else hint.textContent = 'Walk to your ride ✈️🪖🚁  or into the hangar 🛠️ to change it';
+  else hint.textContent = place === 'carrier' ? 'Walk to your ride ✈️🪖🚁  (the hangar 🛠️ is on the island)' : 'Walk to your ride ✈️🪖🚁  or into the hangar 🛠️ to change it';
 
   // Inside the hangar, the plane you picked spins slowly on the yellow spot
   if (preview) preview.rotation.y += dt * 0.5;
@@ -2212,6 +2252,8 @@ function frame(now) {
   updateBlasts(dt);
   updateTargets(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
+  travelBtn.classList.toggle('hidden', mode !== 'walk');
+  travelBtn.textContent = place === 'carrier' ? '🏝️ Go to island' : '🚢 Go to carrier';
   actionBtn.classList.toggle('hidden', !actionReady);
   actionBtn.textContent = actionReady === 'in' ? (plane.vehicle ? 'Get in 🪖' : plane.heli ? 'Get in 🚁' : 'Get in ✈️') : 'Get out 🚶';
 
@@ -2236,6 +2278,6 @@ window.addEventListener('resize', function () {
 
 showPreview();
 markChosen();
-showMessage('Find the aircraft carrier 🚢 to the south-west!', 5);
-camera.position.set(-13 + Math.sin(me.heading) * 7, runwayHeight + 3.2, 767 + Math.cos(me.heading) * 7);
+showMessage(place === 'carrier' ? 'You are on the carrier! 🚢' : 'Find the aircraft carrier 🚢 to the south-west!', 5);
+camera.position.set(person.group.position.x + Math.sin(me.heading) * 7, person.group.position.y + 3.2, person.group.position.z + Math.cos(me.heading) * 7);
 requestAnimationFrame(frame);
