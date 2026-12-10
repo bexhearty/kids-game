@@ -705,6 +705,76 @@ function buildTank() {
   return { group: group, gear: new THREE.Group(), canopy: turret };
 }
 
+// ---- A UH-60 Black Hawk helicopter: dark green-black, with a big spinning rotor on top ----
+function buildBlackHawk() {
+  const group = new THREE.Group();
+  const fuselage = new THREE.Group();     // The cabin part. It is hidden when you look out from inside the cockpit.
+  group.add(fuselage);
+  const body = paint(0x2b3027), dark = paint(0x16191a);
+  const glass = new THREE.MeshStandardMaterial({ color: 0x1d2b36, roughness: 0.1, metalness: 0.7, side: THREE.DoubleSide });
+  function blob(sx, sy, sz, x, y, z, mat) {   // A squashed ball: the soft round parts of the helicopter
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), mat);
+    m.scale.set(sx, sy, sz);
+    m.position.set(x, y, z);
+    fuselage.add(m);
+  }
+  blob(1.4, 1.3, 3.6, 0, 0, 0, body);          // the cabin
+  blob(1.15, 1.0, 1.7, 0, -0.15, -3.3, body);  // the nose
+  blob(1.1, 0.7, 2.4, 0, 1.15, 0.6, body);     // the engines on the roof
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.9, 0.08), glass);
+  windshield.position.set(0, 0.62, -4.15);
+  windshield.rotation.x = 0.7;
+  fuselage.add(windshield);
+  [-1, 1].forEach(function (side) {            // Side windows
+    [[-2.2, 1.0], [0.4, 1.3]].forEach(function (w) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.55, w[1]), glass);
+      win.position.set(side * 1.22, 0.35, w[0]);
+      fuselage.add(win);
+    });
+  });
+  // The long tail, with a tall fin and small back wings
+  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.55, 6.2, 12), body);
+  boom.rotation.x = Math.PI / 2;
+  boom.position.set(0, 0.45, 5.7);
+  group.add(boom);
+  group.add(finPart([[-6.4, 0.5], [-8.8, 0.5], [-9.2, 2.9], [-8.0, 2.9]], 0.16, body));
+  const stabs = flatPart(mirrorOutline([[0, 7.2], [1.9, 7.9], [1.9, 8.6], [0, 8.6]]), 0.1, body);
+  stabs.position.y = 0.55;
+  group.add(stabs);
+  // The big rotor on top: four long blades that spin
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.9, 10), dark);
+  mast.position.set(0, 2.05, -0.2);
+  group.add(mast);
+  const rotor = new THREE.Group();
+  rotor.position.set(0, 2.5, -0.2);
+  rotor.add(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.3, 10), dark));
+  for (let k = 0; k < 4; k++) {
+    const holder = new THREE.Group();
+    holder.rotation.y = k * Math.PI / 2;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.05, 0.5), dark);
+    blade.position.x = 3.7;
+    holder.add(blade);
+    rotor.add(holder);
+  }
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(7.2, 32),             // A see-through blur when it spins fast
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+  disc.rotation.x = -Math.PI / 2;
+  rotor.add(disc);
+  group.add(rotor);
+  // The little rotor on the tail
+  const tailRotor = new THREE.Group();
+  tailRotor.position.set(0.32, 2.2, 8.95);
+  for (let k = 0; k < 2; k++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.0, 0.12), dark);
+    blade.rotation.x = k * Math.PI / 2;
+    tailRotor.add(blade);
+  }
+  group.add(tailRotor);
+  const gear = addWheels(group, [[-1.5, 0.9], [1.5, 0.9], [0, 7.9]], 1.9, 1.0);
+  addCockpit(group, new THREE.Vector3(0, 0.9, -3.0), 1.3);
+  return { group: group, gear: gear, canopy: fuselage, rotor: rotor, tailRotor: tailRotor, disc: disc };
+}
+
 // ---- All the planes you can choose in the hangar, and how each one flies ----
 // thrust = engine power, burner = extra afterburner power (0 = none), drag = how much the air slows it,
 // takeoff / stall = speeds in meters per second, pitch / roll / turn = how quickly it moves,
@@ -740,10 +810,17 @@ const PLANES = {
     vehicle: true, build: buildTank, wheels: 1.0, eye: [0, 2, 0], chase: [0, 6, 15],
     maxSpeed: 13, reverseSpeed: 6, turn: 0.9,     // How fast it drives (meters per second), and how fast it turns
     length: 11, reach: 9, bump: 5, sound: 'tank'
+  },
+  heli: {
+    name: 'UH-60 Black Hawk', icon: '🚁', about: 'Lifts straight up and hovers!',
+    heli: true, build: buildBlackHawk, wheels: 1.9, eye: [0, 0.9, -3.0], chase: [0, 5, 22],
+    maxSpeed: 60, reverseSpeed: 15, climb: 12, descend: 12, turn: 1.2,   // How fast it goes forward / back (meters per second), up / down, and how fast it turns
+    length: 15, reach: 12, bump: 5, sound: 'heli'
   }
 };
 
 let tankPitch = 0, tankRoll = 0;        // How much the tank is tilted by hills
+let heliVy = 0, heliPitch = 0, heliRoll = 0, rotorSpin = 0;   // The helicopter: how fast it goes up, how much it tilts, how fast the rotor spins
 let planeType = 'f16';
 try { const saved = localStorage.getItem('jetIslandPlane'); if (saved && PLANES[saved]) planeType = saved; } catch (e) {}
 let plane = PLANES[planeType];
@@ -784,7 +861,8 @@ function parkJet() {
     return;
   }
   jet.speed = 0;
-  jet.throttle = 0;
+  jet.throttle = plane.heli ? 0.5 : 0;     // A helicopter's slider rests in the middle: that means "hover"
+  heliVy = 0; heliPitch = 0; heliRoll = 0;
   jet.onGround = true;
   jet.heading = 0;
   jet.groundPitch = 0;
@@ -920,8 +998,8 @@ function pressAction() {
   if (actionReady === 'in') {
     mode = plane.vehicle ? 'drive' : 'fly';
     person.group.visible = false;
-    jet.view = 'cockpit';
-    showMessage(plane.vehicle ? 'You are driving the tank! 🪖' : 'You are the pilot! ✈️', 2);
+    jet.view = plane.heli ? 'chase' : 'cockpit';
+    showMessage(plane.vehicle ? 'You are driving the tank! 🪖' : plane.heli ? 'You are the pilot! 🚁' : 'You are the pilot! ✈️', 2);
     sfx.clunk();
   } else if (actionReady === 'out') {
     // Climb out on the left side of the jet
@@ -1369,9 +1447,9 @@ function updateWalking(dt) {
   actionReady = nearJet ? 'in' : null;
   const inside = inHangar(p.x, p.z);
   showPicker(inside);
-  if (inside) hint.textContent = 'Choose your plane or tank! 🛠️';
+  if (inside) hint.textContent = 'Choose your plane, tank or helicopter! 🛠️';
   else if (nearJet) hint.textContent = '';
-  else hint.textContent = 'Walk to your plane ✈️ or tank 🪖  or into the hangar 🛠️ to change it';
+  else hint.textContent = 'Walk to your ride ✈️🪖🚁  or into the hangar 🛠️ to change it';
 
   // Inside the hangar, the plane you picked spins slowly on the yellow spot
   if (preview) preview.rotation.y += dt * 0.5;
@@ -1598,6 +1676,96 @@ function updateDriving(dt) {
 }
 
 // ===================================================================================
+// 8c. FLYING THE HELICOPTER
+// ===================================================================================
+// Joystick (or arrow keys): up = go forward, down = go back, left / right = turn.
+// Throttle slider: the middle is HOVER, higher goes UP, lower goes DOWN. (W and S also go up and down.)
+function updateHeli(dt) {
+  const g = jetParts.group, p = g.position;
+
+  // Read the controls
+  let forward = 0, turn = 0, lift = 0;
+  if (keys.ArrowUp) forward += 1;
+  if (keys.ArrowDown) forward -= 1;
+  if (keys.ArrowLeft || keys.KeyA) turn += 1;
+  if (keys.ArrowRight || keys.KeyD) turn -= 1;
+  if (keys.KeyW) lift += 1;
+  if (keys.KeyS) lift -= 1;
+  forward -= joy.y;
+  turn -= joy.x;
+  const slider = jet.throttle - 0.5;
+  if (Math.abs(slider) > 0.05) lift += slider * 2;        // A little gap in the middle, so hovering is easy
+  forward = Math.max(-1, Math.min(1, forward));
+  turn = Math.max(-1, Math.min(1, turn));
+  lift = Math.max(-1, Math.min(1, lift));
+
+  // Going up and down
+  const wantedVy = lift > 0 ? lift * plane.climb : lift * plane.descend;
+  heliVy += Math.max(-8 * dt, Math.min(8 * dt, wantedVy - heliVy));
+
+  // Going forward and back (a helicopter on the ground can't drive, so it stops)
+  const wantedSpeed = jet.onGround ? 0 : (forward > 0 ? forward * plane.maxSpeed : forward * plane.reverseSpeed);
+  jet.speed += Math.max(-14 * dt, Math.min(14 * dt, wantedSpeed - jet.speed));
+  if (jet.onGround) jet.speed *= Math.exp(-5 * dt);
+  jet.heading += turn * plane.turn * dt;
+  p.x -= Math.sin(jet.heading) * jet.speed * dt;
+  p.z -= Math.cos(jet.heading) * jet.speed * dt;
+  p.y += heliVy * dt;
+
+  // The ground (or the sea)
+  const was = jet.onGround;
+  const ground = groundHeight(p.x, p.z);
+  const floor = Math.max(0, ground) + jetGearHeight;
+  const touching = p.y <= floor + 0.05;                   // Are the wheels on the ground?
+  if (touching) {
+    if (!was) {                                           // Just touched down!
+      if (ground < 0.3) return crash('Splash! 🌊', true);
+      if (heliVy < -8 || Math.abs(jet.speed) > 30) return crash('Crash! 💥', false);   // Too fast
+      if (heliVy < -1.5) sfx.land();
+    }
+    p.y = Math.max(p.y, floor);
+    heliVy = Math.max(0, heliVy);
+  }
+  jet.onGround = touching;
+
+  // Tilt: nose down when going forward, lean into turns
+  const slow = jet.onGround ? 0 : 1;
+  const ease = 1 - Math.exp(-4 * dt);
+  heliPitch += (-0.3 * (jet.speed / plane.maxSpeed) * slow - heliPitch) * ease;
+  heliRoll += (0.3 * turn * slow * (0.3 + Math.min(0.7, Math.abs(jet.speed) / 30)) - heliRoll) * ease;
+  g.quaternion.setFromEuler(new THREE.Euler(heliPitch, jet.heading, heliRoll, 'YXZ'));
+
+  // The camera: inside the cockpit, or behind the helicopter
+  g.updateMatrixWorld();
+  jetParts.canopy.visible = jet.view !== 'cockpit';
+  if (jet.view === 'cockpit') {
+    camera.position.copy(pilotEye).applyMatrix4(g.matrixWorld);
+    camera.quaternion.copy(g.quaternion);
+  } else {
+    const want = new THREE.Vector3(plane.chase[0], plane.chase[1], plane.chase[2]).applyMatrix4(g.matrixWorld);
+    want.y = Math.max(want.y, Math.max(0, groundHeight(want.x, want.z)) + 2);
+    camera.position.lerp(want, 1 - Math.exp(-5 * dt));
+    camera.lookAt(new THREE.Vector3(0, 1, -plane.length * 0.6).applyMatrix4(g.matrixWorld));
+  }
+
+  // Can you climb out? Only when landed and stopped.
+  actionReady = jet.onGround && Math.abs(jet.speed) < 3 ? 'out' : null;
+  if (jet.onGround) hint.textContent = 'Slide the throttle up ⬆️ to lift off!  (W on a keyboard)';
+  else hint.textContent = '';
+}
+
+// Spin the rotors: fast when you are flying, slowing down when you are not.
+function updateRotors(dt) {
+  const on = mode === 'fly' && plane.heli;
+  rotorSpin += ((on ? 28 : 0) - rotorSpin) * (1 - Math.exp(-(on ? 1.5 : 0.6) * dt));
+  if (jetParts.rotor) {
+    jetParts.rotor.rotation.y += rotorSpin * dt;
+    jetParts.tailRotor.rotation.x += rotorSpin * 1.8 * dt;
+    jetParts.disc.material.opacity = Math.min(0.14, rotorSpin / 28 * 0.14);
+  }
+}
+
+// ===================================================================================
 // 9. CRASHING (and trying again)
 // ===================================================================================
 let crashTime = 0;
@@ -1703,6 +1871,18 @@ function startAudio() {
   snd.burner = loop(noiseSource(), 'lowpass', 160);   // Afterburner thunder
   snd.wind = loop(noiseSource(), 'bandpass', 600);    // Wind
   snd.wind.filter.Q.value = 0.6;
+
+  // The helicopter's "whup-whup-whup": a deep noise whose volume pulses on and off, over and over
+  const chopSource = noiseSource(), chopFilter = audio.createBiquadFilter();
+  chopFilter.type = 'lowpass'; chopFilter.frequency.value = 260;
+  const chopPulse = audio.createGain(); chopPulse.gain.value = 0.5;
+  const chopVolume = audio.createGain(); chopVolume.gain.value = 0;
+  chopSource.connect(chopFilter); chopFilter.connect(chopPulse); chopPulse.connect(chopVolume); chopVolume.connect(snd.master);
+  const pulser = tone('sine', 10), pulseSize = audio.createGain();
+  pulseSize.gain.value = 0.5;
+  pulser.connect(pulseSize); pulseSize.connect(chopPulse.gain);     // The pulser makes the volume go up and down
+  chopSource.start(); pulser.start();
+  snd.chop = { volume: chopVolume, pulser: pulser };
 }
 ['pointerup', 'touchend', 'click', 'keydown'].forEach(function (ev) { window.addEventListener(ev, startAudio); });
 
@@ -1774,6 +1954,7 @@ const sfx = {
 let beepTimer = 0;
 function updateSound(dt) {
   if (!audio) return;
+  let chopLoud = 0;
   if (mode === 'fly') {
     const t = jet.throttle, fast = Math.min(1, jet.speed / 300);
     const inside = jet.view === 'cockpit' ? 0.6 : 1;  // Sounds a bit muffled inside the cockpit
@@ -1792,6 +1973,17 @@ function updateSound(dt) {
       slide(snd.rumble.source.frequency, 45 + 40 * t);
       slide(snd.whine.gain.gain, 0.01 + 0.015 * t);
       slide(snd.whine.source.frequency, 800 + 900 * t);
+    } else if (plane.sound === 'heli') {
+      // A helicopter: the "whup-whup-whup" of the rotor, and a soft engine whine
+      const v = Math.abs(jet.throttle - 0.5) * 2;
+      chopLoud = 1.1 * inside * Math.min(1, rotorSpin / 20);
+      slide(snd.chop.pulser.frequency, 4 + 9 * (rotorSpin / 28));
+      slide(snd.roar.gain.gain, 0.08 + 0.08 * v);
+      slide(snd.roar.filter.frequency, 300 + 400 * v);
+      slide(snd.rumble.gain.gain, 0.08);
+      slide(snd.rumble.source.frequency, 50);
+      slide(snd.whine.gain.gain, 0.012 + 0.01 * v);
+      slide(snd.whine.source.frequency, 1200 + 600 * v);
     } else {
       // A fighter jet: loud roar and a high whine
       slide(snd.roar.gain.gain, 0.22 + 0.4 * t);
@@ -1809,7 +2001,7 @@ function updateSound(dt) {
     const g = jetParts.group.position;
     const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(jetParts.group.quaternion);
     const aboveGround = g.y - jetGearHeight - Math.max(0, groundHeight(g.x, g.z));
-    const danger = !jet.onGround && (jet.speed < plane.stall || (aboveGround < 150 && nose.y * jet.speed < -15));
+    const danger = !plane.heli && !jet.onGround && (jet.speed < plane.stall || (aboveGround < 150 && nose.y * jet.speed < -15));
     beepTimer -= dt;
     if (danger && beepTimer <= 0) { sfx.beep(); beepTimer = 0.6; }
   } else if (mode === 'drive') {
@@ -1832,6 +2024,7 @@ function updateSound(dt) {
     slide(snd.wind.gain.gain, mode === 'walk' ? 0.04 : 0);
     slide(snd.wind.filter.frequency, 400);
   }
+  slide(snd.chop.volume.gain, chopLoud);
 }
 
 // ===================================================================================
@@ -1914,23 +2107,23 @@ function drawHud() {
 
   // Engine power
   ctx.textAlign = 'left';
-  ctx.fillText('PWR ' + Math.round(jet.throttle * 100) + '%' + (burnerOn() ? '  BURNER' : ''), cx - u * 150, cy + u * 40);
+  ctx.fillText(plane.heli ? (jet.throttle > 0.55 ? 'LIFT UP' : jet.throttle < 0.45 ? 'LIFT DOWN' : 'HOVER') : 'PWR ' + Math.round(jet.throttle * 100) + '%' + (burnerOn() ? '  BURNER' : ''), cx - u * 150, cy + u * 40);
 
   // Warnings
   ctx.textAlign = 'center';
   const flash = Math.floor(performance.now() / 300) % 2 === 0;
   const aboveGround = g.position.y - jetGearHeight - Math.max(0, groundHeight(g.position.x, g.position.z));
-  if (!jet.onGround && jet.speed < plane.stall && flash) {
+  if (!plane.heli && !jet.onGround && jet.speed < plane.stall && flash) {
     ctx.fillStyle = 'rgba(255,80,60,0.95)';
     ctx.fillText('STALL - NOSE DOWN!', cx, cy + u * 60);
-  } else if (!jet.onGround && aboveGround < 150 && nose.y * jet.speed < -15 && flash) {
+  } else if (!plane.heli && !jet.onGround && aboveGround < 150 && nose.y * jet.speed < -15 && flash) {
     ctx.fillStyle = 'rgba(255,80,60,0.95)';
     ctx.fillText('PULL UP!', cx, cy + u * 60);
   }
 
   // Update the throttle slider on screen
   throttleFill.style.height = (jet.throttle * 100) + '%';
-  throttleLabel.textContent = Math.round(jet.throttle * 100) + '%';
+  throttleLabel.textContent = plane.heli ? (jet.throttle > 0.55 ? 'UP ⬆️' : jet.throttle < 0.45 ? 'DOWN ⬇️' : 'HOVER') : Math.round(jet.throttle * 100) + '%';
 }
 
 // ===================================================================================
@@ -1942,7 +2135,7 @@ function frame(now) {
   last = now;
 
   if (mode === 'walk') updateWalking(dt);
-  else if (mode === 'fly') updateFlying(dt);
+  else if (mode === 'fly') { if (plane.heli) updateHeli(dt); else updateFlying(dt); }
   else if (mode === 'drive') updateDriving(dt);
   else updateCrash(dt);
 
@@ -1955,6 +2148,7 @@ function frame(now) {
   bombBtn.textContent = mode === 'drive' ? '💥 Fire' : '💣 Bomb';
   missileBtn.classList.toggle('hidden', mode !== 'fly');
   gunBtn.classList.toggle('hidden', mode !== 'fly');
+  updateRotors(dt);
   updateBombs(dt);
   updateMissiles(dt);
   updateBullets(dt);
@@ -1963,7 +2157,7 @@ function frame(now) {
   updateTargets(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   actionBtn.classList.toggle('hidden', !actionReady);
-  actionBtn.textContent = actionReady === 'in' ? (plane.vehicle ? 'Get in 🪖' : 'Get in ✈️') : 'Get out 🚶';
+  actionBtn.textContent = actionReady === 'in' ? (plane.vehicle ? 'Get in 🪖' : plane.heli ? 'Get in 🚁' : 'Get in ✈️') : 'Get out 🚶';
 
   if (messageTimer > 0) {
     messageTimer -= dt;
