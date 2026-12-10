@@ -47,6 +47,7 @@ function smoothstep(a, b, x) {
 // ===================================================================================
 // 3. THE ISLAND
 // ===================================================================================
+const lagoon = { x: -450, z: 560, inner: 110, outer: 200, depth: -9 };   // Water in the middle, sloping up to sand and grass
 // How high the land is at any spot (x, z). Below 0 is under the sea.
 function landShape(x, z) {
   // A wobbly round island
@@ -66,7 +67,10 @@ function landShape(x, z) {
   const dx = Math.max(0, Math.abs(x) - 130);
   const dz = Math.max(0, Math.abs(z) - 900);
   const flat = 1 - smoothstep(0, 250, Math.hypot(dx, dz));
-  return h + (runwayHeight - h) * flat;
+  const flatLand = h + (runwayHeight - h) * flat;
+  // A sheltered lagoon (a harbor) near the hangar, with a sandy beach, for the patrol boat
+  const bowl = 1 - smoothstep(lagoon.inner, lagoon.outer, Math.hypot(x - lagoon.x, z - lagoon.z));
+  return flatLand + (lagoon.depth - flatLand) * bowl;
 }
 
 // Build the ground as a big grid of triangles, lifting each corner to the right height.
@@ -827,6 +831,70 @@ function buildBlackHawk() {
   return { group: group, gear: gear, canopy: fuselage, rotor: rotor, tailRotor: tailRotor, disc: disc };
 }
 
+// ---- A patrol boat: a fast gray boat with a cabin, a radar and a machine gun on the front. You DRIVE it on the water. ----
+function buildPatrolBoat() {
+  const group = new THREE.Group();
+  const hullGrey = paint(0x6f7a80), deckGrey = paint(0x9aa1a6), cabinGrey = paint(0x818a90), dark = paint(0x1c1c1c);
+  const glass = new THREE.MeshStandardMaterial({ color: 0x1d2b36, roughness: 0.1, metalness: 0.7, side: THREE.DoubleSide });
+  // The hull: pointy at the front, flat at the back. It sits low, so part of it is under the water.
+  const hull = flatPart(mirrorOutline([[0, -7.2], [1.0, -5.6], [2.0, -2.5], [2.1, 2.0], [1.9, 6.6], [0, 6.6]]), 1.6, hullGrey);
+  hull.position.y = -1.1;
+  group.add(hull);
+  const deck = flatPart(mirrorOutline([[0, -7.0], [0.9, -5.5], [1.85, -2.5], [1.95, 2.0], [1.75, 6.4], [0, 6.4]]), 0.1, deckGrey);
+  deck.position.y = 0.5;
+  group.add(deck);
+  // The cabin, with windows
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.4, 4.2), cabinGrey);
+  cabin.position.set(0, 1.3, 1.4);
+  group.add(cabin);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.12, 4.5), dark);
+  roof.position.set(0, 2.05, 1.4);
+  group.add(roof);
+  const front = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.55, 0.06), glass);
+  front.position.set(0, 1.6, -0.72);
+  group.add(front);
+  [-1, 1].forEach(function (side) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 2.6), glass);
+    win.position.set(side * 1.52, 1.6, 1.2);
+    group.add(win);
+  });
+  // A mast with a spinning radar
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.2, 8), dark);
+  mast.position.set(0, 3.2, 2.2);
+  group.add(mast);
+  const radar = new THREE.Group();
+  radar.position.set(0, 4.4, 2.2);
+  radar.add(new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.3), dark));
+  group.add(radar);
+  // The machine gun on the front
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 0.6, 10), dark);
+  stand.position.set(0, 0.85, -3.9);
+  group.add(stand);
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.9), cabinGrey);
+  housing.position.set(0, 1.3, -4.0);
+  group.add(housing);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.8, 8), dark);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 1.3, -5.2);
+  group.add(barrel);
+  // Two engines at the back
+  [-0.8, 0.8].forEach(function (x) {
+    const engine = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.9, 0.5), dark);
+    engine.position.set(x, 0.1, 6.85);
+    group.add(engine);
+  });
+  // The white foamy wake behind the boat. It gets longer when you go faster.
+  const wakeShape = new THREE.Shape();
+  wakeShape.moveTo(-1.6, 0); wakeShape.lineTo(1.6, 0); wakeShape.lineTo(5.5, -26); wakeShape.lineTo(-5.5, -26);
+  const wakeGeo = new THREE.ShapeGeometry(wakeShape);
+  wakeGeo.rotateX(-Math.PI / 2);
+  const wake = new THREE.Mesh(wakeGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }));
+  wake.position.set(0, -0.3, 6.6);
+  wake.visible = false;
+  group.add(wake);
+  return { group: group, gear: new THREE.Group(), canopy: cabin, wake: wake, radar: radar };
+}
+
 // ---- All the planes you can choose in the hangar, and how each one flies ----
 // thrust = engine power, burner = extra afterburner power (0 = none), drag = how much the air slows it,
 // takeoff / stall = speeds in meters per second, pitch / roll / turn = how quickly it moves,
@@ -862,6 +930,12 @@ const PLANES = {
     vehicle: true, build: buildTank, wheels: 1.0, eye: [0, 2, 0], chase: [0, 6, 15],
     maxSpeed: 13, reverseSpeed: 6, turn: 0.9,     // How fast it drives (meters per second), and how fast it turns
     length: 11, reach: 9, bump: 5, sound: 'tank'
+  },
+  boat: {
+    name: 'Patrol Boat', icon: '🚤', about: 'Drive it on the water!',
+    vehicle: true, boat: true, build: buildPatrolBoat, wheels: 0.35, previewRaise: 0.75, eye: [0, 2, 0], chase: [0, 6, 16],
+    maxSpeed: 24, reverseSpeed: 7, turn: 0.9,      // How fast it goes (meters per second), and how fast it turns
+    length: 14, reach: 20, bump: 5, sound: 'boat'
   },
   heli: {
     name: 'UH-60 Black Hawk', icon: '🚁', about: 'Lifts straight up and hovers!',
@@ -905,7 +979,21 @@ const jet = {
 };
 
 // Park the jet at the south end of the runway, pointing north.
+// Where the patrol boat waits: in the lagoon beside the beach, or in the water beside the carrier
+const boatDocks = {
+  island: { x: -316, z: 544.5, heading: 1.686 },
+  carrier: { x: carrier.x + 48, z: carrier.z - 120, heading: Math.PI }
+};
 function parkJet() {
+  if (plane.boat) {
+    const dock = boatDocks[place];
+    jet.speed = 0; jet.throttle = 0; jet.onGround = true; jet.heading = dock.heading; jet.groundPitch = 0;
+    jetParts.group.position.set(dock.x, plane.wheels, dock.z);
+    jetParts.group.quaternion.setFromEuler(new THREE.Euler(0, dock.heading, 0, 'YXZ'));
+    jetParts.group.visible = true;
+    if (jetParts.wake) jetParts.wake.visible = false;
+    return;
+  }
   if (place === 'carrier') {            // On the carrier, your aircraft waits at the back of the deck, pointing along it
     jet.speed = 0;
     jet.throttle = plane.heli ? 0.5 : 0;
@@ -939,7 +1027,9 @@ function parkJet() {
 // Put you on the ground right beside your parked aircraft, facing the same way
 function putPersonByAircraft() {
   const g = jetParts.group.position, d = plane.bump + 3;
-  person.group.position.set(g.x + d, groundHeight(g.x + d, g.z), g.z);
+  const spot = plane.boat ? boatExitSpot() : null;                    // A boat is in the water, so you stand on the beach (or the carrier)
+  if (spot) person.group.position.set(spot.x, spot.h, spot.z);
+  else person.group.position.set(g.x + d, groundHeight(g.x + d, g.z), g.z);
   me.heading = jet.heading;
   me.vy = 0;
   me.onFloor = true;
@@ -1013,7 +1103,7 @@ viewBtn.addEventListener('pointerdown', function (e) { toggleView(); e.preventDe
 const travelBtn = document.getElementById('travel');
 travelBtn.addEventListener('pointerdown', function (e) { travel(); e.preventDefault(); });
 const bombBtn = document.getElementById('bomb');
-bombBtn.addEventListener('pointerdown', function (e) { dropBomb(); fireShell(); e.preventDefault(); });
+bombBtn.addEventListener('pointerdown', function (e) { dropBomb(); fireShell(); if (mode === 'drive' && plane.boat) gunHeld = true; e.preventDefault(); });   // (hold it down: the boat's machine gun keeps firing)
 const gunBtn = document.getElementById('gun');          // Hold it down to keep shooting
 gunBtn.addEventListener('pointerdown', function (e) { gunHeld = true; e.preventDefault(); });
 ['pointerup', 'pointercancel'].forEach(function (ev) { window.addEventListener(ev, function () { gunHeld = false; }); });
@@ -1038,7 +1128,7 @@ function showPreview() {
   if (parts.flame) parts.flame.visible = false;
   const size = Math.min(1, 24 / plane.length);   // Shrink big planes so they fit in the hangar
   preview.scale.setScalar(size);
-  preview.position.set(hangarX - 2, runwayHeight + plane.wheels * size, hangarZ);
+  preview.position.set(hangarX - 2, runwayHeight + (plane.wheels + (plane.previewRaise || 0)) * size, hangarZ);   // (a boat is lifted so it does not sink into the floor)
   scene.add(preview);
 }
 
@@ -1077,13 +1167,15 @@ function pressAction() {
     mode = plane.vehicle ? 'drive' : 'fly';
     person.group.visible = false;
     jet.view = plane.heli ? 'chase' : 'cockpit';
-    showMessage(plane.vehicle ? 'You are driving the tank! 🪖' : plane.heli ? 'You are the pilot! 🚁' : 'You are the pilot! ✈️', 2);
+    showMessage(plane.boat ? 'You are driving the boat! 🚤' : plane.vehicle ? 'You are driving the tank! 🪖' : plane.heli ? 'You are the pilot! 🚁' : 'You are the pilot! ✈️', 2);
     sfx.clunk();
   } else if (actionReady === 'out') {
-    // Climb out on the left side of the jet
+    // Climb out on the left side of the jet (or onto the beach, from a boat)
     const side = new THREE.Vector3(-5, 0, 0).applyQuaternion(jetParts.group.quaternion);
     const p = jetParts.group.position;
-    person.group.position.set(p.x + side.x, groundHeight(p.x + side.x, p.z + side.z), p.z + side.z);
+    const spot = plane.boat ? boatExitSpot() : null;
+    if (spot) person.group.position.set(spot.x, spot.h, spot.z);
+    else person.group.position.set(p.x + side.x, groundHeight(p.x + side.x, p.z + side.z), p.z + side.z);
     me.heading = jet.heading;
     me.vy = 0;
     person.group.visible = true;
@@ -1373,7 +1465,7 @@ function shootBullet() {
   const g = jetParts.group;
   const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion);
   gunSide = -gunSide;                                                       // Bullets come out of the left and right side, one after the other
-  const side = new THREE.Vector3(gunSide * 1.2, -0.3, 0).applyQuaternion(g.quaternion);
+  const side = new THREE.Vector3(plane.boat ? 0 : gunSide * 1.2, plane.boat ? 1.3 : -0.3, 0).applyQuaternion(g.quaternion);   // (the boat's gun is on the front, in the middle)
   const bullet = new THREE.Mesh(bulletShape, bulletColor);
   bullet.position.copy(g.position).addScaledVector(nose, plane.length * 0.5 + 2).add(side);
   const spread = 0.006;                                                     // A tiny wobble, so it looks like a real gun
@@ -1400,7 +1492,8 @@ function dust(x, z) {
 
 function updateBullets(dt) {
   gunWait -= dt;
-  if (mode === 'fly' && (keys.KeyB || gunHeld)) {
+  const boatFiring = mode === 'drive' && plane.boat && (keys.KeyB || keys.Space || keys.KeyF || gunHeld);
+  if ((mode === 'fly' && (keys.KeyB || gunHeld)) || boatFiring) {
     for (let n = 0; n < 3 && gunWait <= 0; n++) { shootBullet(); gunWait += gunDelay; }
   } else {
     gunWait = Math.max(gunWait, 0);
@@ -1432,7 +1525,7 @@ const shells = [];
 let shellWait = 0;
 
 function fireShell() {
-  if (mode !== 'drive' || shellWait > 0) return;
+  if (mode !== 'drive' || plane.boat || shellWait > 0) return;     // (the boat has a machine gun instead)
   shellWait = shellDelay;
   const g = jetParts.group;
   g.updateMatrixWorld();
@@ -1772,6 +1865,78 @@ function updateDriving(dt) {
 }
 
 // ===================================================================================
+// 8b2. DRIVING THE PATROL BOAT
+// ===================================================================================
+const boatAccel = 6;     // How quickly the boat speeds up (meters per second, every second)
+let waveTime = 0;        // Keeps the little waves bobbing
+
+// A spot of land (the beach, or the carrier's deck) close to the boat where you can step out. Or null if there is none.
+function boatExitSpot() {
+  const p = jetParts.group.position;
+  for (const r of [7, 11, 16, 22]) {
+    for (let k = 0; k < 16; k++) {
+      const a = k / 16 * Math.PI * 2, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+      const h = groundHeight(x, z), ship = carrierHeight(x, z);
+      if (h > 0.5 && (ship === null || ship <= carrier.deck)) return { x: x, z: z, h: h };   // (not the tower: it is a wall)
+    }
+  }
+  return null;
+}
+
+function updateBoat(dt) {
+  const g = jetParts.group, p = g.position;
+  waveTime += dt;
+
+  // Which way do you want to go? (keyboard or joystick)
+  let forward = 0, turn = 0;
+  if (keys.ArrowUp || keys.KeyW) forward += 1;
+  if (keys.ArrowDown || keys.KeyS) forward -= 1;
+  if (keys.ArrowLeft || keys.KeyA) turn += 1;
+  if (keys.ArrowRight || keys.KeyD) turn -= 1;
+  forward -= joy.y;
+  turn -= joy.x;
+  forward = Math.max(-1, Math.min(1, forward));
+  turn = Math.max(-1, Math.min(1, turn));
+
+  // Speed up smoothly. A boat glides for a while when you let go.
+  const wanted = forward > 0 ? forward * plane.maxSpeed : forward * plane.reverseSpeed;
+  const rate = (forward === 0 ? 2.5 : boatAccel) * dt;
+  jet.speed += Math.max(-rate, Math.min(rate, wanted - jet.speed));
+  const grip = 0.25 + 0.75 * Math.min(1, Math.abs(jet.speed) / 8);      // A boat turns better when it is moving
+  jet.heading += turn * plane.turn * grip * dt;
+
+  // Where would we be next? Stay in the water: stop at the beach and at the carrier.
+  const dirX = -Math.sin(jet.heading), dirZ = -Math.cos(jet.heading);
+  const nx = p.x + dirX * jet.speed * dt, nz = p.z + dirZ * jet.speed * dt;
+  const lead = jet.speed >= 0 ? 5 : -5;                                  // The front of the boat (or the back, when going backward)
+  const blocked = groundHeight(nx, nz) > -0.4 || groundHeight(nx + dirX * lead, nz + dirZ * lead) > -0.2;
+  if (blocked) jet.speed = 0;
+  else { p.x = nx; p.z = nz; }
+
+  // Bob on the waves; the front lifts when you go fast, and the boat leans into turns
+  const fast = Math.min(1, Math.abs(jet.speed) / plane.maxSpeed);
+  p.y = plane.wheels + Math.sin(waveTime * 1.6) * 0.07 + fast * 0.05;
+  const pitch = 0.06 * fast + Math.sin(waveTime * 1.3) * 0.012;
+  const roll = 0.16 * turn * grip * fast + Math.sin(waveTime * 1.1) * 0.02;
+  g.quaternion.setFromEuler(new THREE.Euler(pitch, jet.heading, roll, 'YXZ'));
+  if (jetParts.wake) {
+    jetParts.wake.visible = jet.speed > 1;
+    jetParts.wake.scale.set(1 + 0.3 * fast, 1, 0.3 + 0.7 * fast);
+  }
+
+  // The camera follows from behind and above
+  const want = new THREE.Vector3(p.x - dirX * plane.chase[2], p.y + plane.chase[1], p.z - dirZ * plane.chase[2]);
+  camera.position.lerp(want, 1 - Math.exp(-5 * dt));
+  camera.lookAt(p.x + dirX * 10, p.y + 1.5, p.z + dirZ * 10);
+
+  // Can you step out? Only when stopped, and only if there is land (the beach or the carrier) close by.
+  const canExit = Math.abs(jet.speed) < 3 && boatExitSpot() !== null;
+  actionReady = canExit ? 'out' : null;
+  if (Math.abs(jet.speed) < 1) hint.textContent = canExit ? '' : 'Drive with the joystick 🕹️  Hold 🔫 to shoot  Beach 🏖️ to get out';
+  else hint.textContent = '';
+}
+
+// ===================================================================================
 // 8c. FLYING THE HELICOPTER
 // ===================================================================================
 // Joystick (or arrow keys): up = go forward, down = go back, left / right = turn.
@@ -1854,6 +2019,7 @@ function updateHeli(dt) {
 function updateRotors(dt) {
   const on = mode === 'fly' && plane.heli;
   rotorSpin += ((on ? 28 : 0) - rotorSpin) * (1 - Math.exp(-(on ? 1.5 : 0.6) * dt));
+  if (jetParts.radar) jetParts.radar.rotation.y += 2.5 * dt;
   if (jetParts.rotor) {
     jetParts.rotor.rotation.y += rotorSpin * dt;
     jetParts.tailRotor.rotation.x += rotorSpin * 1.8 * dt;
@@ -2103,13 +2269,14 @@ function updateSound(dt) {
   } else if (mode === 'drive') {
     // The tank engine: a low, rumbly "brrrrr" that gets louder as you go faster
     const s = Math.min(1, Math.abs(jet.speed) / plane.maxSpeed);
-    slide(snd.roar.gain.gain, 0.05 + 0.1 * s);
-    slide(snd.roar.filter.frequency, 150 + 350 * s);
-    slide(snd.rumble.gain.gain, 0.2 + 0.12 * s);
-    slide(snd.rumble.source.frequency, 26 + 34 * s);
+    const boat = plane.boat;           // A boat engine is higher and louder, with the rushing of the water
+    slide(snd.roar.gain.gain, boat ? 0.1 + 0.2 * s : 0.05 + 0.1 * s);
+    slide(snd.roar.filter.frequency, boat ? 250 + 900 * s : 150 + 350 * s);
+    slide(snd.rumble.gain.gain, boat ? 0.12 + 0.12 * s : 0.2 + 0.12 * s);
+    slide(snd.rumble.source.frequency, boat ? 40 + 60 * s : 26 + 34 * s);
     slide(snd.whine.gain.gain, 0);
     slide(snd.burner.gain.gain, 0);
-    slide(snd.wind.gain.gain, 0.02);
+    slide(snd.wind.gain.gain, boat ? 0.03 + 0.12 * s : 0.02);
     slide(snd.wind.filter.frequency, 400);
   } else {
     // Walking (or crashed): engine off, just a gentle breeze
@@ -2232,7 +2399,7 @@ function frame(now) {
 
   if (mode === 'walk') updateWalking(dt);
   else if (mode === 'fly') { if (plane.heli) updateHeli(dt); else updateFlying(dt); }
-  else if (mode === 'drive') updateDriving(dt);
+  else if (mode === 'drive') { if (plane.boat) updateBoat(dt); else updateDriving(dt); }
   else updateCrash(dt);
 
   // Show only the buttons you can use right now
@@ -2241,7 +2408,7 @@ function frame(now) {
   if (mode !== 'walk') showPicker(false);
   viewBtn.classList.toggle('hidden', mode !== 'fly');
   bombBtn.classList.toggle('hidden', mode !== 'fly' && mode !== 'drive');
-  bombBtn.textContent = mode === 'drive' ? '💥 Fire' : '💣 Bomb';
+  bombBtn.textContent = mode === 'drive' ? (plane.boat ? '🔫 Fire' : '💥 Fire') : '💣 Bomb';
   missileBtn.classList.toggle('hidden', mode !== 'fly');
   gunBtn.classList.toggle('hidden', mode !== 'fly');
   updateRotors(dt);
@@ -2255,7 +2422,7 @@ function frame(now) {
   travelBtn.classList.toggle('hidden', mode !== 'walk');
   travelBtn.textContent = place === 'carrier' ? '🏝️ Go to island' : '🚢 Go to carrier';
   actionBtn.classList.toggle('hidden', !actionReady);
-  actionBtn.textContent = actionReady === 'in' ? (plane.vehicle ? 'Get in 🪖' : plane.heli ? 'Get in 🚁' : 'Get in ✈️') : 'Get out 🚶';
+  actionBtn.textContent = actionReady === 'in' ? (plane.boat ? 'Get in 🚤' : plane.vehicle ? 'Get in 🪖' : plane.heli ? 'Get in 🚁' : 'Get in ✈️') : 'Get out 🚶';
 
   if (messageTimer > 0) {
     messageTimer -= dt;
