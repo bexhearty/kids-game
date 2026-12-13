@@ -1501,7 +1501,34 @@ const bulletShape = new THREE.BoxGeometry(0.14, 0.14, 1.4);
 const bulletColor = new THREE.MeshBasicMaterial({ color: 0xffe14a });
 let gunWait = 0, gunSide = 1, gunHeld = false;
 
+// On foot: you fire a gun too. It points where you face, and helps you aim a little at other players in front of you.
+function shootFromPerson() {
+  const p = person.group.position;
+  const from = new THREE.Vector3(p.x, p.y + 1.3, p.z);
+  let dir = new THREE.Vector3(-Math.sin(me.heading), 0, -Math.cos(me.heading));
+  let best = null, bestAngle = 0.45;
+  for (const k in online.remotes) {
+    const t = targetPos(Number(k));
+    if (!t) continue;
+    const to = t.sub(from), flat = new THREE.Vector3(to.x, 0, to.z);
+    if (to.length() > 1500 || flat.lengthSq() < 4) continue;
+    const ang = dir.angleTo(flat.normalize());
+    if (ang < bestAngle) { bestAngle = ang; best = to.normalize(); }
+  }
+  if (best) dir = best;
+  const bullet = new THREE.Mesh(bulletShape, bulletColor);
+  bullet.position.copy(from).addScaledVector(dir, 1.2);
+  const spread = 0.012;
+  const vel = dir.clone().add(new THREE.Vector3((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread)).multiplyScalar(bulletSpeed);
+  bullet.lookAt(bullet.position.clone().add(vel));
+  scene.add(bullet);
+  bullets.push({ mesh: bullet, vel: vel, age: 0, home: null });
+  sendShot('u', bullet.position, vel);
+  sfx.gun();
+}
+
 function shootBullet() {
+  if (mode === 'walk') { shootFromPerson(); return; }
   const g = jetParts.group;
   const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(g.quaternion);
   gunSide = -gunSide;                                                       // Bullets come out of the left and right side, one after the other
@@ -1534,8 +1561,10 @@ function dust(x, z) {
 function updateBullets(dt) {
   gunWait -= dt;
   const boatFiring = mode === 'drive' && plane.boat && (keys.KeyB || keys.Space || keys.KeyF || gunHeld);
-  if ((mode === 'fly' && (keys.KeyB || gunHeld)) || boatFiring) {
-    for (let n = 0; n < 3 && gunWait <= 0; n++) { shootBullet(); gunWait += gunDelay; }
+  const onFoot = mode === 'walk' && (keys.KeyB || gunHeld);
+  if ((mode === 'fly' && (keys.KeyB || gunHeld)) || boatFiring || onFoot) {
+    const delay = mode === 'walk' ? 0.12 : gunDelay;                  // (the hand gun is a bit slower)
+    for (let n = 0; n < 3 && gunWait <= 0; n++) { shootBullet(); gunWait += delay; }
   } else {
     gunWait = Math.max(gunWait, 0);
   }
@@ -3027,7 +3056,7 @@ function frame(now) {
   bombBtn.classList.toggle('hidden', mode !== 'fly' && mode !== 'drive');
   bombBtn.textContent = mode === 'drive' ? (plane.boat ? '🔫 Fire' : '💥 Fire') : '💣 Bomb';
   missileBtn.classList.toggle('hidden', mode !== 'fly');
-  gunBtn.classList.toggle('hidden', mode !== 'fly');
+  gunBtn.classList.toggle('hidden', mode !== 'fly' && mode !== 'walk');
   updateRotors(dt);
   updateBombs(dt);
   updateMissiles(dt);
