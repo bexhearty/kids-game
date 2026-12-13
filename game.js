@@ -1406,6 +1406,8 @@ function updateBlasts(dt) {
 const targetCount = 12;
 const targets = [];
 let targetsHit = 0;
+const scores = [0, 0, 0, 0, 0];   // Towers each player knocked down (index 0 is the host, or you when playing alone)
+const kills = [0, 0, 0, 0, 0];    // Players each one shot down
 let targetResetTimer = 0;
 const scoreBox = document.getElementById('score');
 const targetRed = new THREE.MeshLambertMaterial({ color: 0xd8342c });
@@ -1467,14 +1469,20 @@ function hitTarget(x0, y0, z0, x1, y1, z1) {
   return null;
 }
 
-function knockDown(t) {
+// "by" is the player who did it (leave it out when it was you)
+function knockDown(t, by) {
+  if (!t.alive) return;
   t.alive = false;
   scene.remove(t.group);
   explode(t.x, t.z, true);          // A big boom
   targetsHit++;
+  const mine = by === undefined;
+  const who = mine ? online.myIndex : by;
+  scores[who]++;
+  if (mine) sendEvent({ t: 'k', n: targets.indexOf(t) });          // Tell the others which tower fell
   showScore();
-  if (targetsHit >= targetCount) { showMessage('You hit them all! 🎉', 4); targetResetTimer = 6; }
-  else showMessage('🎯 Hit!', 1);
+  if (targetsHit >= targetCount) { showMessage(online.role ? 'All the towers are down! 🎉' : 'You hit them all! 🎉', 4); targetResetTimer = 6; }
+  else showMessage(mine ? '🎯 Hit!' : playerDots[who] + ' Player ' + (who + 1) + ' hit a tower! 🎯', 1);
 }
 
 // Knock down every tower within "radius" meters of a boom.
@@ -2661,6 +2669,7 @@ function leaveGame(why) {
   try { if (online.peer) online.peer.destroy(); } catch (e) {}
   for (const k in online.remotes) removeRemote(Number(k));
   clearRemoteShots();
+  for (let i = 0; i < maxPlayers; i++) { scores[i] = 0; kills[i] = 0; }
   online.peer = null; online.role = null; online.code = ''; online.myIndex = 0; online.hostConn = null; online.guests = {};
   person.shirt.color.setHex(0x3366ff);                           // Back to the normal blue shirt
   updateOnlineUI();
@@ -2705,7 +2714,14 @@ function onGuestConnected(conn) {
   conn._idx = idx;
   online.guests[idx] = conn;
   sendTo(conn, { t: 'welcome', you: idx });
+  const down = [];
+  targets.forEach(function (t, n) { if (!t.alive) down.push(n); });
+  sendTo(conn, { t: 'sync', down: down, sc: scores.slice(), kl: kills.slice() });   // So the new player sees the same fallen towers and scores
   conn.on('data', function (d) {
+    if (d && (d.t === 'k' || d.t === 'd')) {                       // A tower fell, or somebody was shot down
+      if (applyEvent(idx, d)) relayEvent(idx, d);
+      return;
+    }
     if (d && d.t === 'f') {                                        // A shot from this player
       const f = readShot(d);
       if (f) { spawnRemoteShot(idx, f); relayShot(idx, f); }
@@ -2768,6 +2784,18 @@ function onGuestData(conn, code, d) {
     fail('That game is full (5 players). 😕');
   } else if (d.t === 'left') {
     if (Number.isInteger(d.i) && d.i >= 0 && d.i < maxPlayers) removeRemote(d.i);
+  } else if ((d.t === 'k' || d.t === 'd') && online.role === 'guest') {
+    if (!Number.isInteger(d.i) || d.i < 0 || d.i >= maxPlayers || d.i === online.myIndex) return;
+    applyEvent(d.i, d);
+  } else if (d.t === 'sync' && online.role === 'guest') {                  // Catch up: which towers are down, and the scores
+    if (Array.isArray(d.down)) d.down.forEach(function (n) {
+      if (Number.isInteger(n) && n >= 0 && n < targets.length && targets[n].alive) { targets[n].alive = false; scene.remove(targets[n].group); targetsHit++; }
+    });
+    [['sc', scores], ['kl', kills]].forEach(function (pair) {
+      const a = d[pair[0]];
+      if (Array.isArray(a) && a.length === maxPlayers && a.every(function (n) { return Number.isInteger(n) && n >= 0 && n < 100000; })) a.forEach(function (n, i) { pair[1][i] = n; });
+    });
+    showScore();
   } else if (d.t === 'f' && online.role === 'guest') {
     if (!Number.isInteger(d.i) || d.i < 0 || d.i >= maxPlayers || d.i === online.myIndex) return;
     const f = readShot(d);
@@ -2851,6 +2879,34 @@ function sendShot(kind, pos, vel) {
   if (online.role === 'host') { for (const k in online.guests) sendTo(online.guests[k], msg); }
   else sendTo(online.hostConn, msg);
 }
+// Events everybody must know about: a tower fell ('k'), or somebody was shot down ('d')
+function sendEvent(msg) {
+  if (!online.role) return;
+  msg.i = online.myIndex;
+  if (online.role === 'host') { for (const k in online.guests) sendTo(online.guests[k], msg); }
+  else sendTo(online.hostConn, msg);
+}
+// Returns true if it was a good event (so the host can pass it on)
+function applyEvent(from, d) {
+  if (d.t === 'k') {
+    if (!Number.isInteger(d.n) || d.n < 0 || d.n >= targets.length || !targets[d.n].alive) return false;
+    knockDown(targets[d.n], from);
+    return true;
+  }
+  if (d.t === 'd') {
+    if (!Number.isInteger(d.by) || d.by < 0 || d.by >= maxPlayers || d.by === from) return false;
+    kills[d.by]++;
+    if (d.by === online.myIndex) showMessage('You shot down ' + playerDots[from] + ' Player ' + (from + 1) + '! 🎉', 2.5);
+    else showMessage(playerDots[d.by] + ' Player ' + (d.by + 1) + ' shot down ' + playerDots[from] + ' Player ' + (from + 1) + '!', 2.5);
+    return true;
+  }
+  return false;
+}
+function relayEvent(from, d) {
+  const msg = d.t === 'k' ? { t: 'k', i: from, n: d.n } : { t: 'd', i: from, by: d.by };
+  for (const k in online.guests) if (Number(k) !== from) sendTo(online.guests[k], msg);
+}
+
 function relayShot(from, f) {                                      // (the host passes a guest's shot on to the other guests)
   const msg = { t: 'f', i: from, k: f.k, p: f.p, v: f.v };
   if (f.h !== null) msg.h = f.h;
@@ -2900,10 +2956,10 @@ function updateRemoteShots(dt) {
       const x = at ? at.x : p.x, y = at ? at.y : Math.max(0, groundHeight(p.x, p.z)) + 0.5, z = at ? at.z : p.z;
       if (b.kind === 'u') { if (at) spark(x, y, z); else dust(x, z); }
       else explode(x, z, true, at ? y : undefined);
-      if (b.kind === 'u') { if (hitMe) hurtMe(kind.damage); }
+      if (b.kind === 'u') { if (hitMe) hurtMe(kind.damage, b.from); }
       else {
         const m = myHitZone();                                         // A boom hurts if you are close to it
-        if (m && Math.hypot(x - m.p.x, y - (m.p.y + m.y), z - m.p.z) < kind.blast + m.rad) hurtMe(kind.damage);
+        if (m && Math.hypot(x - m.p.x, y - (m.p.y + m.y), z - m.p.z) < kind.blast + m.rad) hurtMe(kind.damage, b.from);
       }
       scene.remove(b.mesh);
       remoteShots.splice(i, 1);
@@ -3000,22 +3056,40 @@ function updateLock(dt) {
   }
 }
 
+// ---- The scoreboard: towers 🎯 and players shot down 💥 for each player ----
+const boardBox = document.getElementById('board');
+let boardText = null;
+function updateBoard() {
+  let text = '';
+  if (online.role) {
+    const here = [online.myIndex].concat(Object.keys(online.remotes).map(Number)).sort();
+    text = here.map(function (i) {
+      const row = playerDots[i] + ' ' + scores[i] + '🎯 ' + kills[i] + '💥';
+      return i === online.myIndex ? '[ ' + row + ' ]' : row;
+    }).join('   ');
+  }
+  if (text !== boardText) { boardText = text; boardBox.textContent = text; boardBox.style.display = text ? '' : 'none'; }
+}
+
 // ---- Health ----
 function refillHealth() { health = maxHealth; safeTime = 2; healWait = 0; }
 
-function hurtMe(amount) {
+function hurtMe(amount, by) {
   if (mode === 'crashed' || safeTime > 0) return;
   health = Math.max(0, health - amount);
   hurtFlash = 0.35;
   healWait = 5;                                                    // Health starts coming back after 5 quiet seconds
   if (health > 0) return;
+  const killer = Number.isInteger(by) && by !== online.myIndex ? by : null;
+  if (killer !== null) { kills[killer]++; sendEvent({ t: 'd', by: killer }); }        // Count it, and tell everybody who shot us down
+  const who = killer === null ? '' : ' by ' + playerDots[killer] + ' Player ' + (killer + 1);
   if (mode === 'walk') {                                           // Knocked out while walking: back to your aircraft
-    showMessage('Knocked out! 💫', 2.5);
+    showMessage('Knocked out' + who + '! 💫', 2.5);
     parkJet();
     putPersonByAircraft();
     refillHealth();
   } else {
-    crash('Shot down! 💥', false);                                 // (you start again after the crash, with full health)
+    crash('Shot down' + who + '! 💥', false);                                 // (you start again after the crash, with full health)
   }
 }
 
@@ -3068,6 +3142,7 @@ function frame(now) {
   updateRemotes(dt);
   updateRemoteShots(dt);
   updateLock(dt);
+  updateBoard();
   updateHealth(dt);
   jumpBtn.classList.toggle('hidden', mode !== 'walk');
   travelBtn.classList.toggle('hidden', mode !== 'walk');
