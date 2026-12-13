@@ -1202,6 +1202,8 @@ function pressAction() {
     jet.view = plane.heli ? 'chase' : 'cockpit';
     showMessage(plane.boat ? 'You are driving the boat! 🚤' : plane.vehicle ? 'You are driving the tank! 🪖' : plane.heli ? 'You are the pilot! 🚁' : 'You are the pilot! ✈️', 2);
     sfx.clunk();
+  } else if (actionReady === 'eject') {
+    eject();
   } else if (actionReady === 'out') {
     // Climb out on the left side of the jet (or onto the beach, from a boat)
     const side = new THREE.Vector3(-5, 0, 0).applyQuaternion(jetParts.group.quaternion);
@@ -1216,6 +1218,46 @@ function pressAction() {
     sfx.clunk();
   }
   actionReady = null;
+}
+
+// ---- Parachute! In the air, press Enter (or the 🪂 button): you jump out, the aircraft blows up, and you float down ----
+const chuteMesh = new THREE.Group();
+(function () {
+  const cloth = new THREE.MeshLambertMaterial({ color: 0xff5a2a, side: THREE.DoubleSide });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(3.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), cloth);
+  dome.position.y = 4.4;
+  chuteMesh.add(dome);
+  const stripe = new THREE.Mesh(new THREE.SphereGeometry(3.22, 16, 8, 0, Math.PI / 4, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+  stripe.position.y = 4.4;
+  chuteMesh.add(stripe);
+  [-1, 1].forEach(function (side) {
+    const line = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.6, 4), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    line.position.set(side * 1.5, 2.7, 0);
+    line.rotation.z = side * 0.4;
+    chuteMesh.add(line);
+  });
+  chuteMesh.visible = false;
+  person.group.add(chuteMesh);
+})();
+const chuteFall = 5;       // How slowly you float down (meters per second)
+
+function eject() {
+  if (mode !== 'fly' || jet.onGround) return;
+  const g = jetParts.group, p = g.position.clone();
+  const heading = new THREE.Euler().setFromQuaternion(g.quaternion, 'YXZ').y;
+  explode(p.x, p.z, true, p.y);                                   // The empty aircraft goes BOOM
+  parkJet();                                                      // A new one waits for you at its parking spot
+  person.group.position.copy(p);
+  me.heading = heading;
+  me.vy = 0;
+  me.onFloor = false;
+  me.chute = true;
+  chuteMesh.visible = true;
+  person.group.visible = true;
+  mode = 'walk';
+  actionReady = null;
+  sfx.clunk();
+  showMessage('Parachute! 🪂', 2.5);
 }
 
 // Travel between the island and the aircraft carrier. You and your aircraft go together.
@@ -1684,13 +1726,22 @@ function updateWalking(dt) {
   const newDist = Math.hypot(nx - jp.x, nz - jp.z), oldDist = Math.hypot(p.x - jp.x, p.z - jp.z);
   const intoJet = newDist < plane.bump && newDist < oldDist;
   const stepUp = groundHeight(nx, nz) - groundHeight(p.x, p.z);        // Walls (like the carrier's tower) are too tall to climb
-  if (groundHeight(nx, nz) > 0.3 && stepUp < 3 && !intoJet && !hangarBlocks(p.x, p.z, nx, nz)) { p.x = nx; p.z = nz; }
+  if (me.chute || (groundHeight(nx, nz) > 0.3 && stepUp < 3 && !intoJet && !hangarBlocks(p.x, p.z, nx, nz))) { p.x = nx; p.z = nz; }   // (under a parachute you can drift over the sea)
 
   // Jumping and falling
   const floor = groundHeight(p.x, p.z);
   me.vy -= 20 * dt;
+  if (me.chute && me.vy < -chuteFall) me.vy = -chuteFall;          // The parachute holds you up
   p.y += me.vy * dt;
-  if (p.y <= floor) { p.y = floor; me.vy = 0; me.onFloor = true; }
+  if (p.y <= floor) {
+    p.y = floor; me.vy = 0; me.onFloor = true;
+    if (me.chute) {                                                // Landed!
+      me.chute = false;
+      chuteMesh.visible = false;
+      if (floor < 0.3) { showMessage('Splash! You swam back 🌊', 2.5); parkJet(); putPersonByAircraft(); }
+      else showMessage('Safe landing! 🎉', 2);
+    }
+  }
   person.group.rotation.y = me.heading;
 
   // Swing the legs and arms while walking
@@ -1880,7 +1931,7 @@ function updateFlying(dt) {
   }
 
   // Can you climb out? Only when stopped on the ground.
-  actionReady = jet.onGround && jet.speed < 3 ? 'out' : null;
+  actionReady = jet.onGround ? (jet.speed < 3 ? 'out' : null) : 'eject';       // In the air, the big button is the parachute button
   if (jet.onGround && jet.speed < 1 && jet.throttle < 0.1) hint.textContent = 'Slide the throttle up ⬆️ to go';
   else if (jet.onGround && jet.speed < plane.takeoff) hint.textContent = 'Faster... then pull back to take off!';
   else if (jet.onGround) hint.textContent = 'Pull back! ⬇️';
@@ -2094,7 +2145,7 @@ function updateHeli(dt) {
   }
 
   // Can you climb out? Only when landed and stopped.
-  actionReady = jet.onGround && Math.abs(jet.speed) < 3 ? 'out' : null;
+  actionReady = jet.onGround ? (Math.abs(jet.speed) < 3 ? 'out' : null) : 'eject';
   if (jet.onGround) hint.textContent = 'Slide the throttle up ⬆️ to lift off!  (W on a keyboard)';
   else hint.textContent = '';
 }
@@ -3148,7 +3199,7 @@ function frame(now) {
   travelBtn.classList.toggle('hidden', mode !== 'walk');
   travelBtn.textContent = place === 'carrier' ? '🏝️ Go to island' : '🚢 Go to carrier';
   actionBtn.classList.toggle('hidden', !actionReady);
-  actionBtn.textContent = actionReady === 'in' ? (plane.boat ? 'Get in 🚤' : plane.vehicle ? 'Get in 🪖' : plane.heli ? 'Get in 🚁' : 'Get in ✈️') : 'Get out 🚶';
+  actionBtn.textContent = actionReady === 'in' ? (plane.boat ? 'Get in 🚤' : plane.vehicle ? 'Get in 🪖' : plane.heli ? 'Get in 🚁' : 'Get in ✈️') : actionReady === 'eject' ? 'Eject 🪂' : 'Get out 🚶';
 
   if (messageTimer > 0) {
     messageTimer -= dt;
