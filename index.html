@@ -78,15 +78,16 @@
             color: white; font-size: 20px; font-weight: bold; text-shadow: 0 2px 4px rgba(0,0,0,0.8); pointer-events: none; }
     #message { position: fixed; left: 0; right: 0; top: 38%; text-align: center; color: white; font-size: 44px;
                font-weight: bold; text-shadow: 0 3px 8px rgba(0,0,0,0.8); pointer-events: none; }
-    #picker { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom));
-              display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 360px); }
-    .planeCard { pointer-events: auto; touch-action: none; width: 92px; padding: 5px 4px; border-radius: 12px;
-                 border: 3px solid rgba(255,255,255,0.6); background: rgba(20,40,80,0.8); color: white;
+    #picker { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 5;
+              display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; max-width: calc(100% - 24px);
+              padding: 6px; border-radius: 16px; background: rgba(0,0,0,0.45); -webkit-overflow-scrolling: touch; }
+    .planeCard { flex: 0 0 auto; pointer-events: auto; touch-action: pan-x; width: 84px; padding: 4px 3px; border-radius: 12px;
+                 border: 3px solid rgba(255,255,255,0.6); background: rgba(20,40,80,0.9); color: white;
                  display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 12px; }
     .planeCard small { font-size: 9px; opacity: 0.85; line-height: 1.1; }
     .planeIcon { font-size: 22px; }
     .planeCard.chosen { border-color: #ffd23a; background: rgba(160,110,10,0.85); }
-    @media (max-width: 700px) { #picker { max-width: calc(100% - 32px); bottom: 190px; } .planeCard { width: 23%; } }
+    @media (max-width: 900px), (max-height: 500px) { .planeCard small { display: none; } .planeCard { width: 70px; } }
     .hidden { display: none; }
   </style>
   <!-- Load three.js, the library that draws 3D worlds -->
@@ -115,7 +116,7 @@
   <button id="view" class="ctrl btn hidden">👁 View</button>
   <button id="travel" class="ctrl btn hidden">🚢 Go to carrier</button>
   <button id="vol" class="ctrl btn">🔊</button>
-  <button id="switchBtn" class="ctrl btn hidden">🔄 Switch</button>
+  <button id="switchBtn" class="ctrl btn hidden">✈️ New plane</button>
   <button id="lockBtn" class="ctrl btn hidden">🎯 Lock</button>
   <button id="mpBtn" class="ctrl btn">🌐 Play together</button>
   <div id="mpPanel" class="hidden">
@@ -139,6 +140,6 @@
 
   <!-- Load our own game code.
        Change the ?v= number every time you update game.js, so browsers get the new version. -->
-  <script src="game.js?v=33"></script>
+  <script src="game.js?v=34"></script>
 </body>
 </html>

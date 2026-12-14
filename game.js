@@ -1103,7 +1103,7 @@ actionBtn.addEventListener('pointerdown', function (e) { pressAction(); e.preven
 jumpBtn.addEventListener('pointerdown', function (e) { jump(); e.preventDefault(); });
 viewBtn.addEventListener('pointerdown', function (e) { toggleView(); e.preventDefault(); });
 const switchBtn = document.getElementById('switchBtn');
-switchBtn.addEventListener('pointerdown', function (e) { if (canSwitch()) switchOpen = !switchOpen; e.preventDefault(); });
+switchBtn.addEventListener('pointerdown', function (e) { if (mode === 'walk' || canSwitch()) switchOpen = !switchOpen; e.preventDefault(); });
 const lockBtn = document.getElementById('lockBtn');
 lockBtn.addEventListener('pointerdown', function (e) { toggleLock(); e.preventDefault(); });
 const travelBtn = document.getElementById('travel');
@@ -1145,12 +1145,14 @@ Object.keys(PLANES).forEach(function (type) {
   card.className = 'planeCard';
   card.dataset.type = type;
   card.innerHTML = '<span class="planeIcon">' + p.icon + '</span><b>' + p.name + '</b><small>' + p.about + '</small>';
-  card.addEventListener('pointerdown', function (e) {
+  card.addEventListener('click', function (e) {          // (a click, not a touch-down, so you can swipe the strip sideways)
     e.preventDefault();
     if (type === planeType) return;
     if (mode !== 'walk') { switchVehicle(type); return; }          // (switching while you sit in a vehicle)
     usePlane(type);
     parkJet();
+    switchOpen = false;
+    showPicker(false);
     showPreview();
     markChosen();
     sfx.clunk();
@@ -1767,8 +1769,7 @@ function updateWalking(dt) {
   const nearJet = oldDist < plane.reach && jet.onGround;
   actionReady = nearJet ? 'in' : null;
   const inside = inHangar(p.x, p.z);
-  showPicker(inside);
-  if (inside) hint.textContent = 'Choose your plane, tank or helicopter! 🛠️';
+  if (inside) hint.textContent = 'Tap ✈️ New plane to choose a ride! 🛠️';
   else if (nearJet) hint.textContent = '';
   else hint.textContent = place === 'carrier' ? 'Walk to your ride ✈️🪖🚁  (the hangar 🛠️ is on the island)' : 'Walk to your ride ✈️🪖🚁  or into the hangar 🛠️ to change it';
 
@@ -3174,9 +3175,11 @@ function frame(now) {
   // Show only the buttons you can use right now
   throttleBox.classList.toggle('hidden', mode !== 'fly');
   document.getElementById('abZone').style.display = plane.burner ? '' : 'none';
-  if (!canSwitch()) switchOpen = false;
-  switchBtn.classList.toggle('hidden', !canSwitch());
-  if (mode !== 'walk') showPicker(switchOpen);
+  const canNew = mode === 'walk' || canSwitch();            // The ✈️ New plane button: while walking, or when stopped in a vehicle
+  if (!canNew) switchOpen = false;
+  switchBtn.classList.toggle('hidden', !canNew);
+  switchBtn.textContent = switchOpen ? '✖ Close' : '✈️ New plane';
+  showPicker(switchOpen);
   viewBtn.classList.toggle('hidden', mode !== 'fly');
   bombBtn.classList.toggle('hidden', mode !== 'fly' && mode !== 'drive');
   bombBtn.textContent = mode === 'drive' ? (plane.boat ? '🔫 Fire' : '💥 Fire') : '💣 Bomb';
